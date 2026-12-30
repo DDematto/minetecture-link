@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "minetecture-link",
+  "version": "${version}",
+  "name": "Minetecture Link",
+  "description": "Show your Minetecture builds in your world as ghost blocks, place them with easy place, and upload regions to your Minetecture account. Not an official Minecraft product.",
+  "authors": [
+    "Devin"
+  ],
+  "contact": {
+    "homepage": "https://minetecture.app"
+  },
+  "license": "MIT",
+  "icon": "assets/minetecture-link/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "app.minetecture.link.client.MinetectureLinkClient"
+    ]
+  },
+  "mixins": [
+    "minetecture-link.mixins.json",
+    {
+      "config": "minetecture-link.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": "*",
+    "minecraft": "${minecraft_version}"
+  }
+}
