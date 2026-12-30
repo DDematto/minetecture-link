@@ -51,10 +51,14 @@ import java.util.Optional;
  */
 public final class GhostRenderer {
 
-    /** Light blue at 40% opacity, as AARRGGBB: 66 is the opacity, 80C8FF the color. */
+    /**
+     * Light blue at 40% opacity, as AARRGGBB: 66 is the opacity, 80C8FF the color.
+     */
     private static final int GHOST_COLOR = 0x6680C8FF;
 
-    /** The graphics card settings for ghosts: flat color, see-through, visible through walls. */
+    /**
+     * The graphics card settings for ghosts: flat color, see-through, visible through walls.
+     */
     private static final RenderPipeline GHOST_PIPELINE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
             .withLocation(Identifier.fromNamespaceAndPath(MinetectureLink.MOD_ID, "pipeline/ghost_box"))
             // The data the shaders read: the camera's projection, and the values set in draw().
@@ -74,7 +78,9 @@ public final class GhostRenderer {
             .withDepthStencilState(Optional.empty())
             .build();
 
-    /** Holds the corner points on their way to the graphics card. Freed in {@link #close()}. */
+    /**
+     * Holds the corner points on their way to the graphics card. Freed in {@link #close()}.
+     */
     private static final StagedVertexBuffer GHOST_BUFFER =
             new StagedVertexBuffer(() -> "Minetecture ghost boxes", RenderType.SMALL_BUFFER_SIZE);
 
@@ -83,19 +89,38 @@ public final class GhostRenderer {
     private static final Vector3f NO_OFFSET = new Vector3f();
     private static final Matrix4f NO_TEXTURE_CHANGE = new Matrix4f();
 
-    /** Most boxes we draw at once, so a huge build can't freeze the game. */
-    private static final int MAX_BOXES = 20_000;
+    /**
+     * Most boxes we draw at once, so a huge build can't freeze the game.
+     */
+    private static final int MAX_BOXES = 200_000;
 
-    /** The build {@link #pinnedBoxes} was made from, or null when nothing is pinned. */
+    // One bit per side of a box. GhostBox.faces adds up the sides to draw,
+    // so UP | NORTH means "only the top and north faces".
+    private static final int SOUTH = 1;      // +z
+    private static final int NORTH = 1 << 1; // -z
+    private static final int WEST = 1 << 2;  // -x
+    private static final int EAST = 1 << 3;  // +x
+    private static final int UP = 1 << 4;    // +y
+    private static final int DOWN = 1 << 5;  // -y
+
+    /**
+     * The build {@link #pinnedBoxes} was made from, or null when nothing is pinned.
+     */
     private static ShownBuild lastShown;
 
-    /** The pinned build's boxes. Kept between frames and only rebuilt when the pin changes. */
+    /**
+     * The pinned build's boxes. Kept between frames and only rebuilt when the pin changes.
+     */
     private static List<GhostBox> pinnedBoxes = List.of();
 
-    /** What to draw this frame. Replaced in {@link #extract}, read in {@link #prepare}. */
+    /**
+     * What to draw this frame. Replaced in {@link #extract}, read in {@link #prepare}.
+     */
     private static List<GhostBox> boxesThisFrame = List.of();
 
-    /** This frame's uploaded boxes, or null when there is nothing to draw. */
+    /**
+     * This frame's uploaded boxes, or null when there is nothing to draw.
+     */
     private static StagedVertexBuffer.Draw ghostDraw;
 
     private GhostRenderer() {
@@ -108,11 +133,14 @@ public final class GhostRenderer {
      * @param x world x of the box's lowest corner
      * @param y world y of the box's lowest corner
      * @param z world z of the box's lowest corner
+     * @param faces the sides to draw, as bits ({@link #SOUTH}, {@link #NORTH} and so on)
      */
-    private record GhostBox(int x, int y, int z) {
+    private record GhostBox(int x, int y, int z, int faces) {
     }
 
-    /** Called once from MinetectureLinkClient while the game starts. */
+    /**
+     * Called once from MinetectureLinkClient while the game starts.
+     */
     public static void register() {
         LevelExtractionEvents.END_EXTRACTION.register(GhostRenderer::extract);
         LevelRenderEvents.BEFORE_RENDER_PASS.register(GhostRenderer::prepare);
@@ -120,7 +148,9 @@ public final class GhostRenderer {
         LevelRenderEvents.AFTER_RENDER_PASS.register(_ -> endFrame());
     }
 
-    /** Step 1: decides which boxes to show, from the pinned build. */
+    /**
+     * Step 1: decides which boxes to show, from the pinned build.
+     */
     private static void extract(LevelExtractionContext context) {
         ShownBuild shown = ShownBuilds.current().orElse(null);
 
@@ -133,7 +163,10 @@ public final class GhostRenderer {
         boxesThisFrame = pinnedBoxes;
     }
 
-    /** Every block of a pinned build that isn't air, as world positions, up to {@link #MAX_BOXES}. */
+    /**
+     * The blocks of a pinned build that have at least one visible side, as world
+     * positions, up to {@link #MAX_BOXES}. Blocks buried on all six sides are left out.
+     */
     private static List<GhostBox> boxesOf(ShownBuild shown) {
         List<GhostBox> boxes = new ArrayList<>();
         for (SchematicRegion region : shown.schematic().regions()) {
@@ -150,10 +183,15 @@ public final class GhostRenderer {
                         if (SchematicRegion.isAir(region.blockAt(x, y, z))) {
                             continue;
                         }
+                        int faces = visibleFaces(region, x, y, z);
+                        if (faces == 0) {
+                            continue; // Buried: every neighbor hides it.
+                        }
                         boxes.add(new GhostBox(
                                 shown.pinX() + minX + x,
                                 shown.pinY() + minY + y,
-                                shown.pinZ() + minZ + z));
+                                shown.pinZ() + minZ + z,
+                                faces));
                         if (boxes.size() >= MAX_BOXES) {
                             return List.copyOf(boxes);
                         }
@@ -164,7 +202,36 @@ public final class GhostRenderer {
         return List.copyOf(boxes);
     }
 
-    /** Step 2: writes every box's corners into the buffer and uploads it. */
+    /**
+     * The sides of the block at x, y, z that touch air, as bits. 0 means it is fully buried.
+     */
+    private static int visibleFaces(SchematicRegion region, int x, int y, int z) {
+        int faces = 0;
+        if (isAirAt(region, x, y, z + 1)) faces |= SOUTH;
+        if (isAirAt(region, x, y, z - 1)) faces |= NORTH;
+        if (isAirAt(region, x - 1, y, z)) faces |= WEST;
+        if (isAirAt(region, x + 1, y, z)) faces |= EAST;
+        if (isAirAt(region, x, y + 1, z)) faces |= UP;
+        if (isAirAt(region, x, y - 1, z)) faces |= DOWN;
+        return faces;
+    }
+
+    /**
+     * True when there is no block at x, y, z, counted from the region's lowest corner.
+     * Anywhere outside the region counts as air, so the build's outer sides are drawn.
+     */
+    private static boolean isAirAt(SchematicRegion region, int x, int y, int z) {
+        if (x < 0 || x >= Math.abs(region.sizeX())
+                || y < 0 || y >= Math.abs(region.sizeY())
+                || z < 0 || z >= Math.abs(region.sizeZ())) {
+            return true;
+        }
+        return SchematicRegion.isAir(region.blockAt(x, y, z));
+    }
+
+    /**
+     * Step 2: writes every box's corners into the buffer and uploads it.
+     */
     private static void prepare(LevelTerrainRenderContext context) {
         ghostDraw = null;
         if (boxesThisFrame.isEmpty()) {
@@ -186,7 +253,8 @@ public final class GhostRenderer {
             addBox(vertices,
                     (float) (box.x() - camera.x),
                     (float) (box.y() - camera.y),
-                    (float) (box.z() - camera.z));
+                    (float) (box.z() - camera.z),
+                    box.faces());
         }
 
         GHOST_BUFFER.upload();
@@ -194,53 +262,68 @@ public final class GhostRenderer {
     }
 
     /**
-     * Writes one 1 x 1 x 1 box: 6 faces with 4 corners each.
+     * Writes the visible faces of one 1 x 1 x 1 box, with 4 corners each.
      *
-     * @param minX lowest corner's x, relative to the camera (same for minY and minZ)
+     * @param minX  lowest corner's x, relative to the camera (same for minY and minZ)
+     * @param faces the sides to write; a side whose bit isn't set is skipped
      */
-    private static void addBox(VertexConsumer vertices, float minX, float minY, float minZ) {
+    private static void addBox(VertexConsumer vertices, float minX, float minY, float minZ, int faces) {
         float maxX = minX + 1;
         float maxY = minY + 1;
         float maxZ = minZ + 1;
 
         // South face (+z)
-        vertices.addVertex(minX, minY, maxZ).setColor(GHOST_COLOR);
-        vertices.addVertex(maxX, minY, maxZ).setColor(GHOST_COLOR);
-        vertices.addVertex(maxX, maxY, maxZ).setColor(GHOST_COLOR);
-        vertices.addVertex(minX, maxY, maxZ).setColor(GHOST_COLOR);
+        if ((faces & SOUTH) != 0) {
+            vertices.addVertex(minX, minY, maxZ).setColor(GHOST_COLOR);
+            vertices.addVertex(maxX, minY, maxZ).setColor(GHOST_COLOR);
+            vertices.addVertex(maxX, maxY, maxZ).setColor(GHOST_COLOR);
+            vertices.addVertex(minX, maxY, maxZ).setColor(GHOST_COLOR);
+        }
 
         // North face (-z)
-        vertices.addVertex(maxX, minY, minZ).setColor(GHOST_COLOR);
-        vertices.addVertex(minX, minY, minZ).setColor(GHOST_COLOR);
-        vertices.addVertex(minX, maxY, minZ).setColor(GHOST_COLOR);
-        vertices.addVertex(maxX, maxY, minZ).setColor(GHOST_COLOR);
+        if ((faces & NORTH) != 0) {
+            vertices.addVertex(maxX, minY, minZ).setColor(GHOST_COLOR);
+            vertices.addVertex(minX, minY, minZ).setColor(GHOST_COLOR);
+            vertices.addVertex(minX, maxY, minZ).setColor(GHOST_COLOR);
+            vertices.addVertex(maxX, maxY, minZ).setColor(GHOST_COLOR);
+        }
 
         // West face (-x)
-        vertices.addVertex(minX, minY, minZ).setColor(GHOST_COLOR);
-        vertices.addVertex(minX, minY, maxZ).setColor(GHOST_COLOR);
-        vertices.addVertex(minX, maxY, maxZ).setColor(GHOST_COLOR);
-        vertices.addVertex(minX, maxY, minZ).setColor(GHOST_COLOR);
+        if ((faces & WEST) != 0) {
+            vertices.addVertex(minX, minY, minZ).setColor(GHOST_COLOR);
+            vertices.addVertex(minX, minY, maxZ).setColor(GHOST_COLOR);
+            vertices.addVertex(minX, maxY, maxZ).setColor(GHOST_COLOR);
+            vertices.addVertex(minX, maxY, minZ).setColor(GHOST_COLOR);
+        }
 
         // East face (+x)
-        vertices.addVertex(maxX, minY, maxZ).setColor(GHOST_COLOR);
-        vertices.addVertex(maxX, minY, minZ).setColor(GHOST_COLOR);
-        vertices.addVertex(maxX, maxY, minZ).setColor(GHOST_COLOR);
-        vertices.addVertex(maxX, maxY, maxZ).setColor(GHOST_COLOR);
+        if ((faces & EAST) != 0) {
+            vertices.addVertex(maxX, minY, maxZ).setColor(GHOST_COLOR);
+            vertices.addVertex(maxX, minY, minZ).setColor(GHOST_COLOR);
+            vertices.addVertex(maxX, maxY, minZ).setColor(GHOST_COLOR);
+            vertices.addVertex(maxX, maxY, maxZ).setColor(GHOST_COLOR);
+        }
 
         // Top face (+y)
-        vertices.addVertex(minX, maxY, maxZ).setColor(GHOST_COLOR);
-        vertices.addVertex(maxX, maxY, maxZ).setColor(GHOST_COLOR);
-        vertices.addVertex(maxX, maxY, minZ).setColor(GHOST_COLOR);
-        vertices.addVertex(minX, maxY, minZ).setColor(GHOST_COLOR);
+        if ((faces & UP) != 0) {
+            vertices.addVertex(minX, maxY, maxZ).setColor(GHOST_COLOR);
+            vertices.addVertex(maxX, maxY, maxZ).setColor(GHOST_COLOR);
+            vertices.addVertex(maxX, maxY, minZ).setColor(GHOST_COLOR);
+            vertices.addVertex(minX, maxY, minZ).setColor(GHOST_COLOR);
+        }
 
         // Bottom face (-y)
-        vertices.addVertex(minX, minY, minZ).setColor(GHOST_COLOR);
-        vertices.addVertex(maxX, minY, minZ).setColor(GHOST_COLOR);
-        vertices.addVertex(maxX, minY, maxZ).setColor(GHOST_COLOR);
-        vertices.addVertex(minX, minY, maxZ).setColor(GHOST_COLOR);
+        if ((faces & DOWN) != 0) {
+            vertices.addVertex(minX, minY, minZ).setColor(GHOST_COLOR);
+            vertices.addVertex(maxX, minY, minZ).setColor(GHOST_COLOR);
+            vertices.addVertex(maxX, minY, maxZ).setColor(GHOST_COLOR);
+            vertices.addVertex(minX, minY, maxZ).setColor(GHOST_COLOR);
+        }
     }
 
-    /** Step 3: draws the uploaded boxes, right after water and stained glass. */
+    /**
+     * Step 3: draws the uploaded boxes, right after water and stained glass.
+     */
     private static void draw(LevelTranslucentRenderContext context) {
         // With the "Improved Transparency" video setting on, Minecraft draws see-through
         // things in several stages that our pipeline doesn't support. Ghosts are hidden then.
@@ -274,13 +357,17 @@ public final class GhostRenderer {
         pass.popDebugGroup();
     }
 
-    /** Step 4: the frame is done, so the buffer can reuse its memory for the next one. */
+    /**
+     * Step 4: the frame is done, so the buffer can reuse its memory for the next one.
+     */
     private static void endFrame() {
         ghostDraw = null;
         GHOST_BUFFER.endFrame();
     }
 
-    /** Frees the graphics memory. Called by GameRendererMixin when the game shuts down. */
+    /**
+     * Frees the graphics memory. Called by GameRendererMixin when the game shuts down.
+     */
     public static void close() {
         GHOST_BUFFER.close();
     }
