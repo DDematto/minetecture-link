@@ -1,0 +1,17 @@
+{
+  "key.category.minetecture-link.main": "Minetecture",
+  "key.minetecture-link.open_menu": "Open Minetecture menu",
+  "screen.minetecture-link.menu.title": "Minetecture",
+  "screen.minetecture-link.menu.your_builds": "Your builds",
+  "screen.minetecture-link.menu.link_account": "Link account",
+  "screen.minetecture-link.menu.coming_soon": "Coming soon",
+  "screen.minetecture-link.menu.unlink_account": "Unlink account",
+  "screen.minetecture-link.link.title": "Link your Minetecture account",
+  "screen.minetecture-link.link.asking": "Getting a code...",
+  "screen.minetecture-link.link.step": "Open %s, sign in, and enter this code:",
+  "screen.minetecture-link.link.waiting": "Waiting for you to link it in your browser...",
+  "screen.minetecture-link.link.open_page": "Open link page",
+  "screen.minetecture-link.link.linked": "Linked! You can close this screen.",
+  "screen.minetecture-link.link.denied": "Linking was denied in the browser.",
+  "screen.minetecture-link.link.expired": "The code ran out. Close this and try again."
+}
