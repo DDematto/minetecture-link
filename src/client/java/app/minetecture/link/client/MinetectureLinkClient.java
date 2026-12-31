@@ -3,6 +3,9 @@ package app.minetecture.link.client;
 import app.minetecture.link.MinetectureLink;
 import app.minetecture.link.client.command.MinetectureCommands;
 import app.minetecture.link.client.input.Keybinds;
+import app.minetecture.link.client.paste.CreativePaste;
+import app.minetecture.link.client.pins.PinStore;
+import app.minetecture.link.client.select.AreaCapture;
 import net.fabricmc.api.ClientModInitializer;
 import app.minetecture.link.client.render.GhostRenderer;
 
@@ -26,6 +29,15 @@ public class MinetectureLinkClient implements ClientModInitializer {
         Keybinds.register();
         // Ghost blocks drawn in the world.
         GhostRenderer.register();
+        // Creative paste with /fill, from the menu.
+        CreativePaste.register();
+        // Pins come back per world after a restart.
+        PinStore.register();
+        // Reading a selected area for upload, a little each tick.
+        AreaCapture.register();
+        // Settings changed in an open menu are kept if the game quits.
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING
+                .register(client -> app.minetecture.link.settings.Settings.saveNow());
         // TODO (Phase 2): register the HUD status line (see hud).
     }
 }
