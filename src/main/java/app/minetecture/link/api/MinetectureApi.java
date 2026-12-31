@@ -1,6 +1,8 @@
 package app.minetecture.link.api;
 
 import app.minetecture.link.MinetectureLink;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
@@ -13,7 +15,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
@@ -43,6 +50,9 @@ public final class MinetectureApi {
 
     /** Largest JSON answer read. Anything bigger is refused before it fills memory. */
     private static final int MAX_JSON_BYTES = 256 * 1024;
+
+    /** Largest build file downloaded. The reader checks the unpacked size again. */
+    private static final long MAX_BUILD_BYTES = 32L * 1024 * 1024;
 
     private static final String DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -138,8 +148,146 @@ public final class MinetectureApi {
         return send(request).thenApply(answer -> {
             if (answer.status() == 401) throw new SignedOutException();
             if (answer.status() != 200) throw new ApiException(answer.errorText());
-            return new Me(answer.json().get("name").getAsString());
+            return new Me(plain(answer.json().get("name").getAsString()));
         });
+    }
+
+    /** Text from the site without Minecraft's § formatting codes, which would scramble or color it. */
+    public static String plain(String text) {
+        return text.replaceAll("§.?", "");
+    }
+
+    /** Largest build picture read. The site's are a few hundred KB. */
+    private static final int MAX_PREVIEW_BYTES = 4 * 1024 * 1024;
+
+    /**
+     * The site's picture of one of the player's builds, as PNG bytes, or empty
+     * when the build has none.
+     */
+    public static CompletableFuture<java.util.Optional<byte[]>> preview(String accessToken, String buildId) {
+        String path = "/api/mod/builds/" + URLEncoder.encode(buildId, StandardCharsets.UTF_8) + "/preview";
+        return HTTP.sendAsync(authorizedGet(accessToken, path), HttpResponse.BodyHandlers.ofInputStream())
+                .thenApply(response -> {
+                    try (InputStream in = response.body()) {
+                        int status = response.statusCode();
+                        if (status == 401) throw new SignedOutException();
+                        if (status != 200) return java.util.Optional.<byte[]>empty();
+                        byte[] bytes = in.readNBytes(MAX_PREVIEW_BYTES + 1);
+                        if (bytes.length > MAX_PREVIEW_BYTES || bytes.length < 8 || bytes[1] != 'P' || bytes[2] != 'N') {
+                            return java.util.Optional.<byte[]>empty(); // Too large, or not a PNG.
+                        }
+                        return java.util.Optional.of(bytes);
+                    } catch (IOException e) {
+                        throw new ApiException("Couldn't read the build's picture.");
+                    }
+                });
+    }
+
+    /** The player's own builds, newest first. */
+    public static CompletableFuture<List<BuildSummary>> builds(String accessToken) {
+        return send(authorizedGet(accessToken, "/api/mod/builds")).thenApply(answer -> {
+            if (answer.status() == 401) throw new SignedOutException();
+            if (answer.status() != 200) throw new ApiException(answer.errorText());
+            try {
+                JsonArray list = answer.json().getAsJsonArray("builds");
+                List<BuildSummary> builds = new ArrayList<>(list.size());
+                for (JsonElement element : list) {
+                    JsonObject build = element.getAsJsonObject();
+                    JsonArray size = build.getAsJsonArray("size");
+                    builds.add(new BuildSummary(
+                            build.get("id").getAsString(),
+                            plain(build.get("name").getAsString()),
+                            build.get("versionId").getAsString(),
+                            build.get("versionNumber").getAsInt(),
+                            size.get(0).getAsInt(), size.get(1).getAsInt(), size.get(2).getAsInt(),
+                            build.get("byteSize").getAsLong()));
+                }
+                return builds;
+            } catch (RuntimeException e) {
+                if (e instanceof ApiException api) throw api;
+                throw new ApiException("The website sent a build list the mod can't read.");
+            }
+        });
+    }
+
+    /**
+     * Saves a build's .litematic file to {@code target}. When {@code knownVersion}
+     * is still the build's current version the site sends nothing and the file
+     * on disk is kept. Answers the version that is now on disk.
+     */
+    public static CompletableFuture<String> downloadBuild(String accessToken, String buildId,
+                                                          String knownVersion, Path target) {
+        String path = "/api/mod/builds/" + URLEncoder.encode(buildId, StandardCharsets.UTF_8) + "/file"
+                + (knownVersion == null ? "" : "?known=" + URLEncoder.encode(knownVersion, StandardCharsets.UTF_8));
+        return HTTP.sendAsync(authorizedGet(accessToken, path), HttpResponse.BodyHandlers.ofInputStream())
+                .thenApply(response -> {
+                    try (InputStream in = response.body()) {
+                        int status = response.statusCode();
+                        if (status == 204 && knownVersion != null) return knownVersion;
+                        if (status == 401) throw new SignedOutException();
+                        if (status == 404) throw new ApiException("That build isn't on your account any more.");
+                        if (status != 200) throw new ApiException("The website answered " + status + ".");
+                        long declared = response.headers().firstValueAsLong("Content-Length").orElse(-1);
+                        if (declared > MAX_BUILD_BYTES) throw new ApiException("That build is too large to download.");
+
+                        Files.createDirectories(target.getParent());
+                        Path partial = Files.createTempFile(target.getParent(), "download-", ".part");
+                        try {
+                            long total = 0;
+                            byte[] buffer = new byte[64 * 1024];
+                            try (var out = Files.newOutputStream(partial)) {
+                                for (int read; (read = in.read(buffer)) != -1; ) {
+                                    total += read;
+                                    if (total > MAX_BUILD_BYTES) {
+                                        throw new ApiException("That build is too large to download.");
+                                    }
+                                    out.write(buffer, 0, read);
+                                }
+                            }
+                            Files.move(partial, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                        } finally {
+                            Files.deleteIfExists(partial);
+                        }
+                        return response.headers().firstValue("X-Version-Id").orElse("");
+                    } catch (IOException e) {
+                        throw new ApiException("Couldn't save the build: " + e.getMessage());
+                    }
+                });
+    }
+
+    /** Uploads a .litematic as a new build on the player's account. Answers the new build's id. */
+    public static CompletableFuture<String> uploadBuild(String accessToken, String fileName, Path file) {
+        HttpRequest request;
+        try {
+            if (Files.size(file) > MAX_BUILD_BYTES) {
+                return CompletableFuture.failedFuture(new ApiException("That area is too large to upload."));
+            }
+            request = HttpRequest.newBuilder(URI.create(site() + "/api/mod/builds"))
+                    .timeout(Duration.ofSeconds(120))
+                    .header("Authorization", "Bearer " + accessToken)
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/octet-stream")
+                    .header("X-File-Name", URLEncoder.encode(fileName, StandardCharsets.UTF_8))
+                    .POST(HttpRequest.BodyPublishers.ofFile(file))
+                    .build();
+        } catch (IOException e) {
+            return CompletableFuture.failedFuture(new ApiException("Couldn't read the saved area."));
+        }
+        return send(request).thenApply(answer -> {
+            if (answer.status() == 401) throw new SignedOutException();
+            if (answer.status() == 403) throw new ApiException("Link your account again to allow uploads.");
+            if (answer.status() != 201) throw new ApiException(answer.errorText());
+            return answer.json().getAsJsonObject("build").get("id").getAsString();
+        });
+    }
+
+    private static HttpRequest authorizedGet(String accessToken, String path) {
+        return HttpRequest.newBuilder(URI.create(site() + path))
+                .timeout(Duration.ofSeconds(30))
+                .header("Authorization", "Bearer " + accessToken)
+                .header("Accept", "application/json, application/octet-stream")
+                .GET()
+                .build();
     }
 
     // ----- Plumbing --------------------------------------------------------
@@ -240,6 +388,11 @@ public final class MinetectureApi {
         static TokenAnswer error(String error, String message) {
             return new TokenAnswer(null, error, message);
         }
+    }
+
+    /** A build in the player's list. */
+    public record BuildSummary(String id, String name, String versionId, int versionNumber,
+                               int sizeX, int sizeY, int sizeZ, long byteSize) {
     }
 
     /** The signed-in player. */

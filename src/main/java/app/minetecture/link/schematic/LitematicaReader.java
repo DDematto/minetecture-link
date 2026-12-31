@@ -23,6 +23,8 @@ public final class LitematicaReader {
     /**
      * Most memory the NBT reader may use while unpacking one file.
      */
+    /** Largest file read, before unpacking. The same limit as the website's. */
+    private static final long MAX_FILE_BYTES = 32L * 1024 * 1024;
     private static final long MAX_UNPACKED_BYTES = 64L * 1024 * 1024;
 
     /**
@@ -48,13 +50,17 @@ public final class LitematicaReader {
      *                     or is larger than the limits above
      */
     public static Schematic read(Path file) throws IOException {
+        if (java.nio.file.Files.size(file) > MAX_FILE_BYTES) {
+            throw new IOException("the file is larger than 32 MB");
+        }
         CompoundTag root = NbtIo.readCompressed(
                 file,
                 new NbtAccounter(MAX_UNPACKED_BYTES, MAX_DEPTH)
         );
 
         String name = root.getCompoundOrEmpty("Metadata")
-                .getStringOr("Name", "Unnamed");
+                .getStringOr("Name", "Unnamed")
+                .replaceAll("§.?", ""); // Formatting codes would scramble or color the name.
 
         CompoundTag regionsTag = root.getCompoundOrEmpty("Regions");
         List<SchematicRegion> regions = new ArrayList<>();

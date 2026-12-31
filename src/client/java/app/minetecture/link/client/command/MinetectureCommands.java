@@ -1,6 +1,7 @@
 package app.minetecture.link.client.command;
 
 import app.minetecture.link.MinetectureLink;
+import app.minetecture.link.client.pins.PinStore;
 import app.minetecture.link.ghost.ShownBuild;
 import app.minetecture.link.ghost.ShownBuilds;
 import app.minetecture.link.schematic.LitematicaReader;
@@ -122,7 +123,9 @@ public final class MinetectureCommands {
         }
 
         BlockPos feet = source.getPlayer().blockPosition();
-        ShownBuilds.show(new ShownBuild(schematic, feet.getX(), feet.getY(), feet.getZ()));
+        ShownBuild shown = new ShownBuild(schematic, feet.getX(), feet.getY(), feet.getZ());
+        ShownBuilds.show(shown);
+        PinStore.pinned(TEST_FILE, shown);
         source.sendFeedback(Component.literal(String.format(
                 "Showing %s with its corner at %d, %d, %d", schematic.name(), feet.getX(), feet.getY(), feet.getZ())));
         return 1;
