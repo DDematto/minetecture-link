@@ -19,11 +19,8 @@ Code in `src/main` must not import Minecraft client classes. Loom enforces this:
 | --- | --- |
 | `api` | Every HTTPS request to minetecture.app |
 | `auth` | Device-code sign-in and the token file |
-| `schematic` | Builds as plain data |
-| `ghost` | Which builds are shown where, and their pins |
-| `sync` | When to check the website for news |
-| `materials` | The material list |
-| `world` | Telling worlds and servers apart |
+| `schematic` | Reading and writing `.litematic` files, and material lists |
+| `ghost` | Which build is pinned where, and what of it is shown (layers, hidden blocks) |
 | `settings` | The player's settings |
 
 ### Client (`app.minetecture.link.client`)
@@ -33,10 +30,21 @@ Code in `src/main` must not import Minecraft client classes. Loom enforces this:
 | `input` | Keybinds, in Minecraft's own Controls screen |
 | `command` | The `/mt` commands |
 | `screen` | Menus |
-| `hud` | The on-screen status line |
-| `render` | Ghost blocks, the selection box, plan markers |
-| `capture` | Reading a region to upload |
-| `placement` | Easy place and Paste |
+| `render` | Ghost blocks, the far view, the selection box, and easy place |
+| `select` | Selecting an area and uploading it |
+| `paste` | Creative paste |
+| `pins` | Pins saved per world |
+| `mixin` | The clicks that easy place and selecting take over |
+
+## Drawing ghosts
+
+Each frame has three steps (see `GhostRenderer`):
+
+1. Compare the pinned build with the world near you, a couple of milliseconds a frame.
+2. When a comparison ends with different results, upload its boxes to the graphics card once.
+3. Draw what is uploaded. Moving around costs nothing.
+
+Beyond the detail range, `FarView` draws a shell of the build's outer faces in each block's map color. It's built once per pin on a background thread, cut into 16-block tiles, and skips the tiles the detailed ghosts cover.
 
 ## Rules
 
