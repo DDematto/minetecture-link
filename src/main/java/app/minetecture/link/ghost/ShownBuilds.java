@@ -26,6 +26,12 @@ public final class ShownBuilds {
     /** Shows this build, replacing any other. */
     public static void show(ShownBuild build) {
         current = build;
+        GhostView.reset();
+    }
+
+    /** Moves the shown build to a new corner, keeping what is hidden and the layer settings. */
+    public static void moveTo(int x, int y, int z) {
+        if (current != null) current = new ShownBuild(current.schematic(), x, y, z);
     }
 
     /** Hides the shown build. */
