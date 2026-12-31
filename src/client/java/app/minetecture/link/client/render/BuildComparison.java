@@ -2,6 +2,7 @@ package app.minetecture.link.client.render;
 
 import app.minetecture.link.MinetectureLink;
 import app.minetecture.link.client.render.GhostRenderer.GhostBox;
+import app.minetecture.link.ghost.GhostView;
 import app.minetecture.link.ghost.ShownBuild;
 import app.minetecture.link.schematic.SchematicRegion;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -25,17 +26,14 @@ import java.util.List;
  */
 final class BuildComparison {
 
-    // Ghost colors, as AARRGGBB. The first two digits are the opacity: 66 is 40%.
-    private static final int PLACE_COLOR = 0x6680C8FF;       // blue: nothing here yet
-    private static final int REPLACE_COLOR = 0x66B060FF;     // purple: a different block is here
-    private static final int WRONG_STATE_COLOR = 0x66FFA040; // orange: right block, wrong state
-    private static final int REMOVE_COLOR = 0x66FF4040;      // red: should be empty
+    // Ghost colors, as AARRGGBB. They are solid here: the opacity slider makes them see-through.
+    static final int PLACE_COLOR = 0xFF80C8FF;       // blue: nothing here yet
+    static final int REPLACE_COLOR = 0xFFB060FF;     // purple: a different block is here
+    static final int WRONG_STATE_COLOR = 0xFFFFA040; // orange: right block, wrong state
+    static final int REMOVE_COLOR = 0xFFFF4040;      // red: should be empty
 
     /** Used instead of a color when the world is already right, so nothing is drawn. */
     private static final int NO_GHOST = 0;
-
-    /** How far from the player to show ghosts, in blocks along each axis. */
-    private static final int SHOW_RANGE = 64;
 
     /** Most boxes we draw at once, so a huge build can't freeze the game. */
     private static final int MAX_BOXES = 200_000;
@@ -44,6 +42,7 @@ final class BuildComparison {
     private final List<BlockState[]> palettes;
     private final ClientLevel level;
     private final BlockPos player;
+    private final int range;
 
     /** The ghosts found so far. */
     private final List<GhostBox> boxes = new ArrayList<>();
@@ -54,6 +53,8 @@ final class BuildComparison {
     private int nextRegion;
     private SchematicRegion region;
     private BlockState[] palette;
+    /** Palette entries whose block type is hidden in {@link GhostView}. */
+    private boolean[] hidden;
     private int cornerX, cornerY, cornerZ;
     private int fromX, fromZ, toX, toZ;
     private int y, toY;
@@ -72,6 +73,7 @@ final class BuildComparison {
         this.palettes = palettes;
         this.level = level;
         this.player = player;
+        this.range = app.minetecture.link.settings.Settings.detailRange();
     }
 
     /**
@@ -120,6 +122,16 @@ final class BuildComparison {
         return done;
     }
 
+    /** The detail range this comparison used, in blocks. */
+    int range() {
+        return range;
+    }
+
+    /** Where the player was when this comparison started. */
+    BlockPos player() {
+        return player;
+    }
+
     /** The ghosts to draw. Only complete once {@link #run} has returned true. */
     List<GhostBox> boxes() {
         return boxes;
@@ -129,6 +141,14 @@ final class BuildComparison {
     private void startRegion(int index) {
         region = shown.schematic().regions().get(index);
         palette = palettes.get(index);
+        if (GhostView.regionHidden(region.name())) {
+            region = null; // run() moves on to the next region.
+            return;
+        }
+        hidden = new boolean[palette.length];
+        for (int i = 0; i < hidden.length; i++) {
+            hidden[i] = GhostView.blockHidden(region.palette().get(i));
+        }
 
         // World position of the region's lowest corner. A negative size means the region
         // grows toward minus from its position, so its lowest corner is further back.
@@ -136,12 +156,25 @@ final class BuildComparison {
         cornerY = shown.pinY() + region.y() + Math.min(0, region.sizeY() + 1);
         cornerZ = shown.pinZ() + region.z() + Math.min(0, region.sizeZ() + 1);
 
-        fromX = Math.max(0, player.getX() - SHOW_RANGE - cornerX);
-        fromZ = Math.max(0, player.getZ() - SHOW_RANGE - cornerZ);
-        y = Math.max(0, player.getY() - SHOW_RANGE - cornerY);
-        toX = Math.min(Math.abs(region.sizeX()) - 1, player.getX() + SHOW_RANGE - cornerX);
-        toZ = Math.min(Math.abs(region.sizeZ()) - 1, player.getZ() + SHOW_RANGE - cornerZ);
-        toY = Math.min(Math.abs(region.sizeY()) - 1, player.getY() + SHOW_RANGE - cornerY);
+        // The near tiles around the player, the same ones the far view leaves out.
+        int px = player.getX() - shown.pinX(), py = player.getY() - shown.pinY(), pz = player.getZ() - shown.pinZ();
+        fromX = Math.max(0, shown.pinX() + FarView.nearLow(px, range) - cornerX);
+        fromZ = Math.max(0, shown.pinZ() + FarView.nearLow(pz, range) - cornerZ);
+        y = Math.max(0, shown.pinY() + FarView.nearLow(py, range) - cornerY);
+        toX = Math.min(Math.abs(region.sizeX()) - 1, shown.pinX() + FarView.nearHigh(px, range) - cornerX);
+        toZ = Math.min(Math.abs(region.sizeZ()) - 1, shown.pinZ() + FarView.nearHigh(pz, range) - cornerZ);
+        toY = Math.min(Math.abs(region.sizeY()) - 1, shown.pinY() + FarView.nearHigh(py, range) - cornerY);
+
+        // Only the layers shown: stepping one layer at a time then costs almost nothing.
+        int[] xs = GhostView.layerRange(GhostView.Axis.X, cornerX + fromX, cornerX + toX);
+        int[] ys = GhostView.layerRange(GhostView.Axis.Y, cornerY + y, cornerY + toY);
+        int[] zs = GhostView.layerRange(GhostView.Axis.Z, cornerZ + fromZ, cornerZ + toZ);
+        fromX = xs[0] - cornerX;
+        toX = xs[1] - cornerX;
+        y = ys[0] - cornerY;
+        toY = ys[1] - cornerY;
+        fromZ = zs[0] - cornerZ;
+        toZ = zs[1] - cornerZ;
 
         if (fromX > toX || fromZ > toZ || y > toY) {
             region = null; // Too far away: run() moves on to the next region.
@@ -182,6 +215,11 @@ final class BuildComparison {
                 int index = region.paletteIndexAt(x, layerY, z);
                 BlockState wanted = index < palette.length ? palette[index] : Blocks.AIR.defaultBlockState();
                 worldPos.set(cornerX + x, cornerY + layerY, cornerZ + z);
+                if ((index < hidden.length && hidden[index])
+                        || !GhostView.showsLayer(worldPos.getX(), worldPos.getY(), worldPos.getZ())) {
+                    colors[indexOf(x, z)] = NO_GHOST;
+                    continue;
+                }
                 colors[indexOf(x, z)] = colorFor(wanted, level.getBlockState(worldPos));
             }
         }
@@ -211,7 +249,13 @@ final class BuildComparison {
                     continue; // Surrounded by ghosts of the same color.
                 }
 
-                boxes.add(new GhostBox(cornerX + x, cornerY + y, cornerZ + z, faces, color));
+                // The build's block, for textured ghosts. Red boxes have none: air is wanted there.
+                BlockState wanted = null;
+                if (color != REMOVE_COLOR) {
+                    int index = region.paletteIndexAt(x, y, z);
+                    wanted = index < palette.length ? palette[index] : null;
+                }
+                boxes.add(new GhostBox(cornerX + x, cornerY + y, cornerZ + z, faces, color, wanted));
                 if (boxes.size() >= MAX_BOXES) {
                     done = true; // Layers go bottom to top, so this cuts off the top.
                     return;
@@ -238,13 +282,15 @@ final class BuildComparison {
             return actual.isAir() ? PLACE_COLOR : NO_GHOST;
         }
         if (wanted.isAir()) {
-            return actual.isAir() ? NO_GHOST : REMOVE_COLOR;
+            // Water, lava, grass, flowers and snow don't count as in the way. Without this,
+            // dredging a river or clearing a meadow would fill the screen with red.
+            return actual.isAir() || actual.canBeReplaced() ? NO_GHOST : REMOVE_COLOR;
         }
         if (actual == wanted) {
             return NO_GHOST;
         }
-        if (actual.isAir()) {
-            return PLACE_COLOR;
+        if (actual.isAir() || (actual.canBeReplaced() && !actual.is(wanted.getBlock()))) {
+            return PLACE_COLOR; // Placing here just replaces the water or grass.
         }
         return actual.is(wanted.getBlock()) ? WRONG_STATE_COLOR : REPLACE_COLOR;
     }
