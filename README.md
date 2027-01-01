@@ -51,7 +51,7 @@ You can also move and rotate a build before you start, or paste the whole thing 
 
 ## Install
 
-1. Install [Fabric](https://fabricmc.net/use/installer/) for your Minecraft version. It works with every release from 1.21 to 26.4.1.
+1. Install [Fabric](https://fabricmc.net/use/installer/) for your Minecraft version. It works with every release from 1.21 to 26.4.1, except 1.21.9.
 2. Download the jar for your version from [Releases](https://github.com/DDematto/minetecture-link/releases), and [Fabric API](https://modrinth.com/mod/fabric-api) for the same version. Put both in your `mods` folder.
 3. Start the game, join a world, and press **K**.
 
@@ -65,14 +65,14 @@ You can also move and rotate a build before you start, or paste the whole thing 
 | `mc26.2` | 26.2 | 25 |
 | `mc26.1` | 26.1, 26.1.1, 26.1.2 | 25 |
 | `mc1.21.11` | 1.21.11 | 21 |
-| `mc1.21.10` | 1.21.9, 1.21.10 | 21 |
+| `mc1.21.10` | 1.21.10 | 21 |
 | `mc1.21.8` | 1.21.6, 1.21.7, 1.21.8 | 21 |
 | `mc1.21.5` | 1.21.5 | 21 |
 | `mc1.21.4` | 1.21.4 | 21 |
 | `mc1.21.3` | 1.21.2, 1.21.3 | 21 |
 | `mc1.21.1` | 1.21, 1.21.1 | 21 |
 
-The Minecraft Launcher brings the right Java by itself.
+The Minecraft Launcher brings the right Java by itself. Fabric API for 1.21.9 lacks a part the mod draws with, so use 1.21.10 instead.
 
 </details>
 

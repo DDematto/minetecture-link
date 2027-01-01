@@ -90,12 +90,14 @@ test {
 processResources {
     inputs.property "version", project.version
     inputs.property "minecraft_version", mcVersion.works_with
+    inputs.property "fabric_api_min", mcVersion.fabric_api_min
     inputs.property "loader_version", project.loader_version
     filteringCharset "UTF-8"
 
     filesMatching("fabric.mod.json") {
         expand "version": project.version,
                 "minecraft_version": mcVersion.works_with,
+                "fabric_api_min": mcVersion.fabric_api_min,
                 "loader_version": project.loader_version
     }
 }

@@ -29,7 +29,7 @@
   ],
   "depends": {
     "fabricloader": ">=${loader_version}",
-    "fabric-api": "*",
+    "fabric-api": ">=${fabric_api_min}",
     "minecraft": "${minecraft_version}"
   }
 }
