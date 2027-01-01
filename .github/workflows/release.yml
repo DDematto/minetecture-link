@@ -60,3 +60,21 @@ jobs:
           done
           python3 .github/release-notes.py "$VERSION" > notes.md
           gh release create "v$VERSION" jars/*.jar --target "$GITHUB_SHA" --title "Minetecture Link $VERSION" --notes-file notes.md
+
+  stores:
+    needs: [check, build, github]
+    if: ${{ vars.CURSEFORGE_PROJECT_ID != '' || vars.MODRINTH_PROJECT_ID != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: jars
+          merge-multiple: true
+      - run: python3 .github/publish-stores.py "$VERSION" jars
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          CURSEFORGE_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          MODRINTH_PROJECT_ID: ${{ vars.MODRINTH_PROJECT_ID }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
