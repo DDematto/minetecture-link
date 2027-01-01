@@ -1,69 +1,141 @@
-# Minetecture Link
+<p align="center">
+  <img src="src/main/resources/assets/minetecture-link/icon.png" width="96" alt="">
+</p>
 
-A client-side Fabric mod that connects Minecraft to your [Minetecture](https://minetecture.app) account.
+<h1 align="center">Minetecture Link</h1>
 
-- See your Minetecture builds in your world as ghost blocks, and place them with easy place.
-- Select a region and upload it to your account.
-- Check a build's status and material list without leaving the game.
+<p align="center">
+  <b>See a build in your world before you place a single block.</b><br>
+  A free, open source Fabric mod that runs on your side only.
+</p>
 
-Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
+<p align="center">
+  <img alt="Minecraft 26.4" src="https://img.shields.io/badge/Minecraft-26.4-3c8527">
+  <img alt="Fabric" src="https://img.shields.io/badge/loader-Fabric-dbb69b">
+  <img alt="Client side" src="https://img.shields.io/badge/side-client-4c8eda">
+  <a href="LICENSE.txt"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-lightgrey"></a>
+</p>
 
-## Using it
+<p align="center">
+  <a href="https://minetecture.app">Website</a> ·
+  <a href="https://discord.gg/gRs8d8jQaG">Discord</a> ·
+  <a href="https://github.com/DDematto/minetecture-link/releases">Download</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/DDematto/minetecture-link/issues">Report a problem</a>
+</p>
 
-Everything is in one menu: press **K**. No commands are needed.
+![A dragon and a pagoda half built, with the rest still see-through ghost blocks](docs/images/hero.jpg)
 
-| Menu button | What it does |
+Minetecture Link shows a schematic in your world as see-through ghost blocks and helps you build it, block by block. It also links to [Minetecture](https://minetecture.app), where you design builds in the browser by hand or with an AI agent. The account is optional: the mod works on its own with any `.litematic` file.
+
+## What it does
+
+| | |
 | --- | --- |
-| Your builds | Your Minetecture builds, with a picture of each. Click one to pin it where you stand. |
-| Local files | `.litematic` files in your `schematics` folder. Click one to pin it. |
-| Materials | What the pinned build needs, and what you still have to get. Hide a block type from the ghosts here. |
-| Move pin | Nudge the pinned build one block at a time (Shift for 10), or move it to your feet. |
-| Easy place | Hold right click to place the block a ghost shows, facing the right way, from your inventory. |
-| Textures | Ghosts with real block textures, or plain colored boxes. |
-| Opacity, Detail | How solid ghosts look, and how far full ghosts reach (32 to 128 blocks). Past that, the build shows as a light shell so you can see all of it from far away. |
-| Paste | Creative with cheats only: places the whole build with `/fill`. |
-| Select area | Left click one corner and right click the other, then press Enter to upload the area as a new build. A copy is saved in `schematics`. |
-| Link or Unlink | Sign in through the website with a code. Your password is only ever typed on the site. |
+| ![Looking at a missing lantern, with its name on screen](docs/images/easy-place.jpg)<br>**Build from ghosts.** Real textures, and the name of the block you look at. With easy place, hold right click to place the right block, facing the right way. | ![Purple and orange marks on the front steps of a house, and text that says Should be Stone Brick Stairs](docs/images/colors.jpg)<br>**Spot mistakes.** Wrong blocks are marked by color, with text that says what should be there. |
+| ![The materials list beside a half-built house](docs/images/materials.jpg)<br>**Know what's left.** The materials list counts what's still to place and what you carry. | ![One layer of a castle shown as ghosts](docs/images/layer.jpg)<br>**Go layer by layer.** Along X, Y or Z, with Page Up and Page Down. |
+| ![A green box around a house, ready to upload](docs/images/select.jpg)<br>**Save what you built.** Select an area in your world to make a schematic and a new website build. | ![Named outlines around parts of a castle](docs/images/markers.jpg)<br>**See your notes.** Places you mark on the website show in the world with their names. |
 
-Ghost colors: blue for a block still to place, purple for the wrong block, orange for the right block in the wrong state, red for a block that should be removed.
+You can also move and rotate a build before you start, or paste the whole thing in creative.
 
-Keys, all changeable in Options › Controls › Minetecture:
+## How it works with the website
+
+1. **Design it on the website.** Build with the editor, or with an AI agent.
+2. **Place it in your world.** Press **K**, pick the build, and it appears as ghosts at your feet. Nothing is changed in the world yet.
+3. **Build it.** Place the blocks yourself, use easy place, or paste it in creative.
+4. **Keep both in step.** Changes on the website appear in your world, even while an agent is still working. What you change in the world goes back with **Update website**, and you can undo it.
+
+| Before a change on the website | After it |
+| --- | --- |
+| ![A modern house with one floor of ghosts above it](docs/images/before.jpg) | ![The same house with a new upper floor in ghosts](docs/images/after.jpg) |
+
+## Install
+
+1. Install [Fabric](https://fabricmc.net/use/installer/) for Minecraft 26.4 or 26.4.1.
+2. Put [Fabric API](https://modrinth.com/mod/fabric-api) and the jar from [Releases](https://github.com/DDematto/minetecture-link/releases) in your `mods` folder.
+3. Start the game, join a world, and press **K**.
+
+Servers don't need the mod. Versions for older Minecraft releases, back to 1.21, come next.
+
+## Ghost colors
+
+| You see | It means |
+| --- | --- |
+| 🟦 The block's own texture, see-through, with a thin blue outline | Missing: place it here. |
+| 🟪 Purple over a block in your world | A block goes here, but not this one. |
+| 🟥 Red over a block in your world | Nothing goes here. |
+| 🟧 Orange over a block in your world | The right block, but turned or set the wrong way. |
+
+Look at any of them to read what should be there.
+
+## The menu
+
+![The menu beside a finished house](docs/images/menu.jpg)
+
+Press **K**. The menu shows the builds placed in this world, or on the **All** tab, your website builds and the `.litematic` files in your `schematics` folder.
+
+| In the menu | What it does |
+| --- | --- |
+| A build in All | Click it, then Place here: it appears as ghosts at your feet. |
+| A build in this world | Show or hide it, move or rotate it, see its materials, open it on the website, or remove it. |
+| Create schematic | Left click one corner and right click the other, from up to 160 blocks away. Scroll to push the side you look at, Ctrl and scroll to move the whole box, then press Enter to name and upload it. A copy is saved in `schematics`. |
+| Update website | For a placed website build. Compares it with your world and saves what you choose as a new version: new blocks, changed blocks, and removing missing ones. Close the menu and scroll or click blocks to make its area bigger. It asks again before it deletes or replaces website blocks, and Undo update puts the last version back. |
+| Move | Scroll to push the build the way you look, or right click to put it where you point. The left and right arrow keys rotate it. Enter finishes, left click puts it back. |
+| Rotate | Turns the build a quarter to the right. Only your world changes: the file and the website keep the build as it is. |
+| Materials | What's still to place, counting what already stands in loaded chunks, and what you carry. Click a line to hide those blocks. |
+| Paste | Creative with permission for `/fill` only. Places the whole build, and clears what's in the way unless you turn that off. This can't be undone. |
+| Settings | Opacity, layers, easy place, markers, and linking your account. You link with a code, and only type your password on the website. |
+
+When an agent works on a placed build on the website, a small dot on the build's card shows it's working (green) or needs you (blue). Click it to open the build.
+
+## Keys
+
+All can be changed in Options, Controls, Minetecture:
 
 | Key | Does |
 | --- | --- |
 | K | Open the menu |
 | H | Hide or show ghosts |
-| Page Up, Page Down | Show one layer at a time, and move up or down a layer |
+| Page Up, Page Down | Move up or down a layer, once you've picked a layer mode |
 | Home | Cycle the layer mode: all, only this layer, this layer and below, this layer and above |
-| End | Switch the layer axis: Y, X or Z |
-| Enter | Upload the selected area (while selecting) |
+| End | Switch the layer direction: Y, X or Z |
+| Left arrow, Right arrow | Rotate the build you're moving |
+| Enter | Finish selecting, moving, or choosing an area to update |
 
-Litematica also uses Page Up and Page Down by default. If you use both mods, change one of them in Controls.
+[Litematica](https://github.com/maruohon/litematica) also uses Page Up and Page Down by default. If you use both mods, change one of them in Controls.
 
-### Good to know
+<details>
+<summary><b>Good to know: servers, shaders and limits</b></summary>
 
 - Your game only knows the blocks in loaded chunks, so stand near the whole area before you upload it.
-- The far view isn't compared with your world, because unloaded chunks can't be read. Blocks you have placed hide it.
-- Paste places sand and gravel too. Over air they fall, as they always do.
-- A schematic's ghosts and paste cover blocks only. Chest contents, signs' text and entities are left out.
+- Parts of a build far away show in simple colors and aren't compared with your world.
+- Paste places blocks without updates, so sand stays put and water doesn't flow. On Minecraft 1.21.4 and older, loose sand falls and water flows, as the game has no command without updates there. Chunks too far away wait until you come near.
+- On someone else's server, paste and easy place slow down, because servers log commands and look for fast clicks. "Unsafe" easy place doesn't slow down and can place in mid-air, which anti-cheat plugins may flag.
+- Ghosts, paste and Update website cover blocks only. Chest contents, signs' text and entities are left out, and what the website's build already has of them stays.
+- Ghosts work with Sodium, and with Iris shader packs (tested with Complementary and BSL). With a pack on, glass or water in front of a ghost hides it.
 
-## What this mod sends
+</details>
 
-See [docs/PRIVACY.md](docs/PRIVACY.md). In short: it only talks to minetecture.app, only when you do something in the menu, and never sends anything about your computer beyond what an HTTPS request needs.
+## Privacy
 
-## Building
+It only talks to minetecture.app, when you use it or while an agent works on one of your builds. It never sends your Minecraft name, your server's address or anything about your computer beyond what an HTTPS request needs. [docs/PRIVACY.md](docs/PRIVACY.md) lists every request.
 
-Requires Java 25.
+## For developers
+
+Requires Java 25, and Java 21 as well for Minecraft 1.21.
 
 ```
-./gradlew build        # the jar ends up in build/libs
-./gradlew runClient    # starts a development copy of Minecraft with the mod
+./gradlew build                  # the newest Minecraft; the jar ends up in build/26.4/libs
+./gradlew build -Pmc=1.21.1      # another version
+./gradlew runClient              # starts a development copy of Minecraft with the mod
+./gradlew runClientGameTest      # plays the game by itself to test the mod, offline
 ```
 
-## Layout
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is laid out.
+- [docs/VERSIONS.md](docs/VERSIONS.md): how one set of sources builds for every Minecraft version.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## License and credits
 
-## License
+[MIT](LICENSE.txt). The `.litematic` file format comes from Litematica. This mod has its own code and isn't connected with that project.
 
-MIT. See [LICENSE.txt](LICENSE.txt).
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
