@@ -1,0 +1,62 @@
+name: Release
+
+# Builds every Minecraft version and publishes the mod_version in gradle.properties.
+# Press "Run workflow" on the Actions page, or push a tag such as v1.0.1.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but gradle.properties says $version."
+            exit 1
+          fi
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::$version is already released. Change mod_version in gradle.properties first."
+            exit 1
+          fi
+          python3 .github/release-notes.py "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    uses: ./.github/workflows/build.yml
+
+  github:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: jars
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          for folder in versions/*/; do
+            mc=$(basename "$folder")
+            test -f "jars/minetecture-link-$VERSION+mc$mc.jar" || { echo "::error::No file for $mc."; exit 1; }
+          done
+          python3 .github/release-notes.py "$VERSION" > notes.md
+          gh release create "v$VERSION" jars/*.jar --target "$GITHUB_SHA" --title "Minetecture Link $VERSION" --notes-file notes.md

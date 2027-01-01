@@ -66,3 +66,10 @@ website on this computer and in a game folder of its own. Fabric's game tests st
    `gradle.properties` at the new one, which gets a `version.properties` without `from`.
 2. Update `src/` for the new version.
 3. Put what changed, the other way round, in the old version's `changes.txt`.
+
+## Publishing a version
+
+1. Set `mod_version` in `gradle.properties`, and add a part for it in `CHANGELOG.md`.
+2. On GitHub, open **Actions**, **Release**, and press **Run workflow**. Pushing a tag such as `v1.0.1` does the same.
+
+It builds and tests every Minecraft version, then makes the GitHub release with all the files. A version that's already released is left alone. `releases` in each `version.properties` lists the Minecraft versions its file is for.
