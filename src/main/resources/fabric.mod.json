@@ -3,12 +3,14 @@
   "id": "minetecture-link",
   "version": "${version}",
   "name": "Minetecture Link",
-  "description": "Show your Minetecture builds in your world as ghost blocks, place them with easy place, and upload regions to your Minetecture account. Not an official Minecraft product.",
+  "description": "See any schematic in your world as ghost blocks, build it with easy place, and keep it in step with your builds on Minetecture. Not an official Minecraft product.",
   "authors": [
     "Devin"
   ],
   "contact": {
-    "homepage": "https://minetecture.app"
+    "homepage": "https://minetecture.app",
+    "sources": "https://github.com/DDematto/minetecture-link",
+    "issues": "https://github.com/DDematto/minetecture-link/issues"
   },
   "license": "MIT",
   "icon": "assets/minetecture-link/icon.png",

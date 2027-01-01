@@ -72,6 +72,24 @@ public record SchematicRegion(
     }
 
     /**
+     * True when {@code length} blocks along x, starting at x, y, z, are all the palette's
+     * first entry, which Litematica keeps for air. Looks at whole longs, so an empty part
+     * of a build costs almost nothing to check.
+     */
+    public boolean isFirstEntry(int x, int y, int z, int length) {
+        long bits = bitsPerBlock();
+        long from = ((long) y * Math.abs(sizeX) * Math.abs(sizeZ) + (long) z * Math.abs(sizeX) + x) * bits;
+        long last = from + length * bits - 1;
+        for (int i = (int) (from >>> 6); i <= (int) (last >>> 6); i++) {
+            long value = blockStates[i];
+            if (i == (int) (from >>> 6)) value &= -1L << (from & 63);
+            if (i == (int) (last >>> 6)) value &= -1L >>> (63 - (last & 63));
+            if (value != 0) return false;
+        }
+        return true;
+    }
+
+    /**
      * The block at x, y, z as a block state string. An index past the end of
      * the palette (only possible in a damaged file) reads as air.
      */

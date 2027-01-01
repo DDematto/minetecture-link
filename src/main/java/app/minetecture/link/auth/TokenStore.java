@@ -62,9 +62,20 @@ public final class TokenStore {
         return folder().resolve("link-" + host + ".json");
     }
 
-    /** Whether this computer is linked to an account. */
-    public static boolean isLinked() {
-        return load().isPresent();
+    private static boolean linked;
+    private static long linkedCheckedAt;
+
+    /**
+     * Whether this computer is linked to an account. The menu asks many times a frame,
+     * so the file is looked at once a second: another open game may link or unlink too.
+     */
+    public static synchronized boolean isLinked() {
+        long now = System.currentTimeMillis();
+        if (linkedCheckedAt == 0 || Math.abs(now - linkedCheckedAt) > 1000) {
+            linked = load().isPresent();
+            linkedCheckedAt = now;
+        }
+        return linked;
     }
 
     /** The saved tokens, if there are any and they can be read. */
@@ -86,6 +97,7 @@ public final class TokenStore {
 
     /** Saves new tokens, replacing the old ones in one step. */
     public static synchronized void save(Tokens tokens) throws IOException {
+        linkedCheckedAt = 0;
         Path folder = folder();
         Files.createDirectories(folder);
         JsonObject json = new JsonObject();
@@ -108,6 +120,7 @@ public final class TokenStore {
 
     /** Forgets the link on this computer. */
     public static synchronized void clear() {
+        linkedCheckedAt = 0;
         try {
             Files.deleteIfExists(file());
         } catch (IOException e) {
@@ -115,20 +128,34 @@ public final class TokenStore {
         }
     }
 
+    /** Forgets the link if {@code accessToken} is the saved one; another game may have linked again since. */
+    public static synchronized void forgetIfCurrent(String accessToken) {
+        Optional<Tokens> saved = load();
+        if (saved.isPresent() && saved.get().accessToken().equals(accessToken)) clear();
+    }
+
     /**
      * An access token that is good for at least two more minutes, refreshing it
      * first when needed. Empty when the computer isn't linked, or the site no
-     * longer accepts the refresh token (the link was removed on the site).
+     * longer accepts the refresh token (the link was removed on the site). Fails
+     * when the site can't be reached, which is not the same as signed out.
+     *
+     * <p>Opening the menu asks for several things at once. They all wait for the
+     * same refresh: the lock file only works between games, not inside one.
      */
-    public static CompletableFuture<Optional<String>> accessToken() {
+    public static synchronized CompletableFuture<Optional<String>> accessToken() {
         Optional<Tokens> saved = load();
         if (saved.isEmpty()) return CompletableFuture.completedFuture(Optional.empty());
         long now = System.currentTimeMillis() / 1000;
         if (saved.get().expiresAtEpochSeconds() - REFRESH_EARLY_SECONDS > now) {
             return CompletableFuture.completedFuture(Optional.of(saved.get().accessToken()));
         }
-        return CompletableFuture.supplyAsync(TokenStore::refreshLocked);
+        if (refreshing == null || refreshing.isDone()) refreshing = CompletableFuture.supplyAsync(TokenStore::refreshLocked);
+        return refreshing;
     }
+
+    /** The refresh now on its way, if any. */
+    private static CompletableFuture<Optional<String>> refreshing;
 
     /** Refreshes under the lock file; another game may have refreshed while we waited for it. */
     private static Optional<String> refreshLocked() {
@@ -150,7 +177,10 @@ public final class TokenStore {
                 MinetectureApi.TokenAnswer answer = MinetectureApi.refresh(saved.get().refreshToken()).join();
                 if (answer.tokens() == null) {
                     // invalid_grant: revoked or run out. Anything else may pass, so keep the link.
-                    if ("invalid_grant".equals(answer.error())) clear();
+                    if (!"invalid_grant".equals(answer.error())) {
+                        throw new MinetectureApi.ApiException("The website had a problem. Try again in a minute.");
+                    }
+                    clear();
                     return Optional.empty();
                 }
                 Tokens next = answer.tokens().refreshToken() != null ? answer.tokens()
@@ -162,7 +192,8 @@ public final class TokenStore {
         } catch (IOException | RuntimeException e) {
             // Offline, or the site is down: keep the link and try again next time.
             MinetectureLink.LOGGER.warn("Couldn't refresh the Minetecture link: {}", e.getMessage());
-            return Optional.empty();
+            if (e instanceof MinetectureApi.ApiException api) throw api;
+            throw new MinetectureApi.ApiException("Couldn't reach Minetecture. Check your connection and try again.");
         }
     }
 

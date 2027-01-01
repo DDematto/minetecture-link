@@ -14,6 +14,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -44,11 +46,23 @@ public final class AreaCapture {
         return job != null;
     }
 
+    /** The last upload that worked: its build id, and where it was taken, so the menu can place it there. */
+    public record Uploaded(String id, ClientLevel level, BlockPos min) {
+    }
+
+    private static Uploaded last;
+
+    /** Takes the last finished upload, once. */
+    public static Uploaded takeUploaded() {
+        Uploaded u = last;
+        last = null;
+        return u;
+    }
+
     /**
-     * Starts reading the selection. {@code done} gets null when it finished, or the
-     * reason it didn't; it runs on the game thread.
+     * Starts reading the selection, or returns why it can't start. {@code done} gets
+     * null when it finished, or the reason it didn't; it runs on the game thread.
      */
-    /** Starts the capture, or returns why it can't start. */
     public static Component start(String name, Consumer<Component> progress, Consumer<Component> done) {
         Minecraft client = Minecraft.getInstance();
         if (job != null) return Component.translatable("message.minetecture-link.upload.busy");
@@ -141,33 +155,39 @@ public final class AreaCapture {
         }
 
         void saveAndUpload(Minecraft client) {
-            String author = client.player == null ? "" : client.player.getName().getString();
-            String safe = name.replaceAll("[^A-Za-z0-9 _-]", "").trim();
-            if (safe.length() > 64) safe = safe.substring(0, 64).trim();
+            // Letters and digits of any language, so a name in Japanese or with accents stays readable.
+            String safe = name.replaceAll("[^\\p{L}\\p{M}\\p{N} _-]", "").trim();
+            if (safe.codePointCount(0, safe.length()) > 60) safe = safe.substring(0, safe.offsetByCodePoints(0, 60)).trim();
             if (safe.isEmpty()) safe = "Selection";
+            // Windows keeps these names for devices, with any extension.
+            if (safe.matches("(?i)con|prn|aux|nul|com[0-9]|lpt[0-9]")) safe += "_";
             Path folder = client.gameDirectory.toPath().resolve("schematics");
-            String stem = safe + "-" + System.currentTimeMillis() / 1000;
-            Path chosen = folder.resolve(stem + ".litematic");
-            for (int n = 2; java.nio.file.Files.exists(chosen) && n < 1000; n++) {
-                chosen = folder.resolve(stem + "-" + n + ".litematic"); // Same name in the same second.
+            Path chosen = folder.resolve(safe + ".litematic");
+            for (int n = 2; Files.exists(chosen) && n < 1000; n++) {
+                chosen = folder.resolve(safe + " " + n + ".litematic"); // Never over a file that's there.
             }
             int dataVersion = SharedConstants.getCurrentVersion().dataVersion().version();
             progress.accept(Component.translatable("message.minetecture-link.upload.saving"));
             Path file = chosen;
             String fileName = file.getFileName().toString();
+            // The site names the build after this, so just what the player typed.
+            // Sent percent-encoded, so any letters survive; only the local file name is cleaned.
+            String typed = name.replaceAll("[\\p{Cntrl}/\\\\]", "").trim();
+            if (typed.codePointCount(0, typed.length()) > 64) typed = typed.substring(0, typed.offsetByCodePoints(0, 64)).trim();
+            String siteName = (typed.matches("[. ]*") ? safe : typed) + ".litematic";
             long skipped = unloaded;
             boolean[] saved = {false};
             CompletableFuture.runAsync(() -> {
                         try {
-                            LitematicaWriter.write(file, name, author, dataVersion, sx, sy, sz, palette, blocks);
+                            LitematicaWriter.write(file, name, "", dataVersion, sx, sy, sz, palette, blocks);
                             saved[0] = true;
-                        } catch (java.io.IOException | RuntimeException e) {
+                        } catch (IOException | RuntimeException e) {
                             throw new MinetectureApi.ApiException(e.getMessage());
                         }
                     })
                     .thenCompose(ignored -> TokenStore.accessToken())
                     .thenCompose(token -> token
-                            .map(t -> MinetectureApi.uploadBuild(t, fileName, file))
+                            .map(t -> MinetectureApi.uploadBuild(t, siteName, file))
                             .orElseGet(() -> CompletableFuture.failedFuture(new MinetectureApi.SignedOutException())))
                     .whenComplete((id, error) -> client.execute(() -> {
                         if (error != null) {
@@ -186,6 +206,7 @@ public final class AreaCapture {
                                             : "Couldn't reach Minetecture.", fileName));
                             return;
                         }
+                        last = new Uploaded(id, level, min);
                         done.accept(skipped > 0
                                 ? Component.translatable("message.minetecture-link.upload.done_partial", name, skipped)
                                 : null);

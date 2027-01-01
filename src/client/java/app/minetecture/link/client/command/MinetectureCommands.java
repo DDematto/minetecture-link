@@ -2,6 +2,7 @@ package app.minetecture.link.client.command;
 
 import app.minetecture.link.MinetectureLink;
 import app.minetecture.link.client.pins.PinStore;
+import app.minetecture.link.client.render.GhostRenderer;
 import app.minetecture.link.ghost.ShownBuild;
 import app.minetecture.link.ghost.ShownBuilds;
 import app.minetecture.link.schematic.LitematicaReader;
@@ -11,6 +12,7 @@ import com.mojang.brigadier.context.CommandContext;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 
@@ -18,10 +20,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
- * The {@code /mt} client commands.
+ * The {@code /mt} client commands, only in a development copy of the game.
  *
  * <p>Client commands run on the player's own game, so they work on any server,
  * even one without this mod. They are built with Brigadier, Minecraft's command
@@ -34,6 +37,8 @@ import java.util.Set;
  *       and reports what it found.</li>
  *   <li>{@code /mt pin}: development only. Shows the test file as ghosts, with its
  *       corner at your feet.</li>
+ *   <li>{@code /mt blocks}: checks the ghost of every block in the game against the real
+ *       block's faces and writes {@code run/minetecture/blocks.txt}.</li>
  *   <li>{@code /mt unpin}: hides it again.</li>
  * </ul>
  */
@@ -48,12 +53,16 @@ public final class MinetectureCommands {
 
     /** Called once from MinetectureLinkClient while the game starts. */
     public static void register() {
+        // For testing the mod itself. Players do everything from the menu.
+        if (!FabricLoader.getInstance().isDevelopmentEnvironment()) return;
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) ->
                 dispatcher.register(ClientCommands.literal("mt")
                         .then(ClientCommands.literal("test")
                                 .executes(MinetectureCommands::runTest))
                         .then(ClientCommands.literal("pin")
                                 .executes(MinetectureCommands::runPin))
+                        .then(ClientCommands.literal("blocks")
+                                .executes(MinetectureCommands::runBlocks))
                         .then(ClientCommands.literal("unpin")
                                 .executes(MinetectureCommands::runUnpin))));
     }
@@ -124,10 +133,24 @@ public final class MinetectureCommands {
 
         BlockPos feet = source.getPlayer().blockPosition();
         ShownBuild shown = new ShownBuild(schematic, feet.getX(), feet.getY(), feet.getZ());
-        ShownBuilds.show(shown);
-        PinStore.pinned(TEST_FILE, shown);
+        PinStore.place(TEST_FILE, null, shown);
         source.sendFeedback(Component.literal(String.format(
                 "Showing %s with its corner at %d, %d, %d", schematic.name(), feet.getX(), feet.getY(), feet.getZ())));
+        return 1;
+    }
+
+    /** /mt blocks: checks every block's ghost, and writes what it found to a file. */
+    private static int runBlocks(CommandContext<FabricClientCommandSource> context) {
+        List<String> found = GhostRenderer.checkEveryBlock();
+        Path file = Path.of("minetecture", "blocks.txt");
+        try {
+            Files.createDirectories(file.getParent());
+            Files.write(file, found);
+        } catch (IOException e) {
+            context.getSource().sendError(Component.literal("Couldn't write " + file + ": " + e.getMessage()));
+            return 0;
+        }
+        context.getSource().sendFeedback(Component.literal(found.getFirst() + ". See " + file));
         return 1;
     }
 

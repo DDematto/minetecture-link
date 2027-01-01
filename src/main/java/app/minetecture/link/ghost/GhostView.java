@@ -94,12 +94,15 @@ public final class GhostView {
      * at {@code start}, so Page Up and Page Down work without picking a mode.
      */
     public static void moveLayer(int steps, int start) {
-        if (mode == LayerMode.ALL) {
-            mode = LayerMode.ONLY;
-            layer = start;
-        } else {
-            layer += steps;
-        }
+        if (mode == LayerMode.ALL) return; // Leaving All is chosen in the settings, not by a key.
+        layer += steps;
+        version++;
+    }
+
+    /** Shows one layer, at a world coordinate along the axis. Leaving ALL picks ONLY. */
+    public static void setLayer(int value) {
+        if (mode == LayerMode.ALL) mode = LayerMode.ONLY;
+        if (layer != value) layer = value;
         version++;
     }
 

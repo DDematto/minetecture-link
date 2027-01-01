@@ -4,8 +4,13 @@
   "package": "app.minetecture.link.mixin.client",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "BlockItemInvoker",
+    "ClientLevelMixin",
     "GameRendererMixin",
-    "MinecraftMixin"
+    "LevelRendererMixin",
+    "MinecraftMixin",
+    "MouseHandlerMixin",
+    "RenderPassAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

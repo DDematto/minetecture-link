@@ -1,5 +1,6 @@
 package app.minetecture.link.mixin.client;
 
+import app.minetecture.link.client.move.BuildMove;
 import app.minetecture.link.client.render.EasyPlace;
 import app.minetecture.link.client.select.Selection;
 import net.minecraft.client.Minecraft;
@@ -25,19 +26,26 @@ public class MinecraftMixin {
     @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
     private void minetecture$use(CallbackInfo ci) {
         Minecraft client = (Minecraft) (Object) this;
-        if (Selection.onClick(client, false) || EasyPlace.onUse(client)) {
+        if (BuildMove.onClick(client, false)
+                || Selection.onClick(client, false)) {
             this.rightClickDelay = 4; // The same pace as holding right click normally.
+            ci.cancel();
+        } else if (EasyPlace.onUse(client)) {
+            this.rightClickDelay = EasyPlace.delay(client);
             ci.cancel();
         }
     }
 
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void minetecture$attack(CallbackInfoReturnable<Boolean> cir) {
-        if (Selection.onClick((Minecraft) (Object) this, true)) cir.setReturnValue(false);
+        if (BuildMove.onClick((Minecraft) (Object) this, true)
+                || Selection.onClick((Minecraft) (Object) this, true)) cir.setReturnValue(false);
     }
 
     @Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
     private void minetecture$keepAttacking(boolean held, CallbackInfo ci) {
-        if (Selection.active()) ci.cancel(); // Holding left click while selecting breaks nothing.
+        if (Selection.active() || BuildMove.active()) {
+            ci.cancel(); // Holding left click while selecting or moving breaks nothing.
+        }
     }
 }

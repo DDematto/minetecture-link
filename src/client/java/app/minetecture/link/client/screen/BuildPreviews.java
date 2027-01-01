@@ -10,8 +10,11 @@ import net.minecraft.resources.Identifier;
 
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Pictures of the player's builds, from the site, for the Your builds list.
@@ -40,18 +43,28 @@ final class BuildPreviews {
         TokenStore.accessToken()
                 .thenCompose(token -> token
                         .map(t -> MinetectureApi.preview(t, build.id()))
-                        .orElseGet(() -> java.util.concurrent.CompletableFuture.completedFuture(Optional.empty())))
+                        .orElseGet(() -> CompletableFuture.completedFuture(Optional.empty())))
                 .whenComplete((png, error) -> Minecraft.getInstance().execute(() -> {
                     if (PICTURES.get(build.id()) != loading) return; // Asked again since, or unlinked.
                     Picture done = new Picture(build.versionId(), null, 0, 0, false);
                     if (error != null) {
                         MinetectureLink.LOGGER.debug("No picture for {}", build.id(), error);
+                        FAILED.add(build.id());
                     } else if (png.isPresent()) {
                         done = upload(build, png.get());
                     }
                     PICTURES.put(build.id(), done);
                 }));
         return loading;
+    }
+
+    /** Builds whose picture couldn't be fetched, for example offline. */
+    private static final Set<String> FAILED = new HashSet<>();
+
+    /** Forgets pictures that failed, so they are asked for again. */
+    static void retryFailed() {
+        PICTURES.keySet().removeAll(FAILED);
+        FAILED.clear();
     }
 
     private static Picture upload(BuildSummary build, byte[] png) {

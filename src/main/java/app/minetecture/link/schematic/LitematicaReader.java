@@ -5,6 +5,7 @@ import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,11 +21,9 @@ import java.util.List;
  */
 public final class LitematicaReader {
 
-    /**
-     * Most memory the NBT reader may use while unpacking one file.
-     */
     /** Largest file read, before unpacking. The same limit as the website's. */
     private static final long MAX_FILE_BYTES = 32L * 1024 * 1024;
+    /** Most memory the NBT reader may use while unpacking one file. */
     private static final long MAX_UNPACKED_BYTES = 64L * 1024 * 1024;
 
     /**
@@ -36,6 +35,12 @@ public final class LitematicaReader {
      * Largest region side we accept, the same limit as the website.
      */
     private static final int MAX_AXIS = 512;
+
+    /** Most regions in one file. Real builds have a few; drawing looks at every one. */
+    private static final int MAX_REGIONS = 1024;
+
+    /** Furthest a region may sit from the build's corner, so adding it to a world position never overflows. */
+    private static final int MAX_OFFSET = 1_000_000;
 
     private LitematicaReader() {
         // Static helper only.
@@ -50,7 +55,7 @@ public final class LitematicaReader {
      *                     or is larger than the limits above
      */
     public static Schematic read(Path file) throws IOException {
-        if (java.nio.file.Files.size(file) > MAX_FILE_BYTES) {
+        if (Files.size(file) > MAX_FILE_BYTES) {
             throw new IOException("the file is larger than 32 MB");
         }
         CompoundTag root = NbtIo.readCompressed(
@@ -64,6 +69,9 @@ public final class LitematicaReader {
 
         CompoundTag regionsTag = root.getCompoundOrEmpty("Regions");
         List<SchematicRegion> regions = new ArrayList<>();
+        if (regionsTag.keySet().size() > MAX_REGIONS) {
+            throw new IOException("the file has more than " + MAX_REGIONS + " regions");
+        }
 
         for (String regionName : regionsTag.keySet()) {
             CompoundTag r = regionsTag.getCompoundOrEmpty(regionName);
@@ -79,6 +87,12 @@ public final class LitematicaReader {
                     || Math.abs((long) sy) > MAX_AXIS
                     || Math.abs((long) sz) > MAX_AXIS) {
                 throw new IOException("Region " + regionName + " is larger than " + MAX_AXIS + " blocks");
+            }
+
+            if (Math.abs((long) pos.getIntOr("x", 0)) > MAX_OFFSET
+                    || Math.abs((long) pos.getIntOr("y", 0)) > MAX_OFFSET
+                    || Math.abs((long) pos.getIntOr("z", 0)) > MAX_OFFSET) {
+                throw new IOException("Region " + regionName + " is too far from the build's corner");
             }
 
             // Read block state palette

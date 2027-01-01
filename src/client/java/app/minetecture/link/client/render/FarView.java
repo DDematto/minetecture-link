@@ -3,6 +3,7 @@ package app.minetecture.link.client.render;
 import app.minetecture.link.MinetectureLink;
 import app.minetecture.link.ghost.GhostView;
 import app.minetecture.link.ghost.ShownBuild;
+import app.minetecture.link.ghost.ShownBuilds;
 import app.minetecture.link.schematic.Schematic;
 import app.minetecture.link.schematic.SchematicRegion;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
@@ -18,25 +19,28 @@ import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import net.minecraft.client.renderer.BindGroupLayouts;
-import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Matrix4f;
-import org.joml.Vector3f;
-import org.joml.Vector4f;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The far view: the parts of a pinned build beyond the detailed ghosts, drawn as a
@@ -50,6 +54,9 @@ import java.util.concurrent.Executors;
  *
  * <p>The shell is cut into 16-block tiles, counted from the pin. Tiles near the
  * player are skipped, because the detailed ghosts cover exactly those tiles.
+ *
+ * <p>While only some layers are shown, each build gets a second, smaller shell of just
+ * those layers. The full one is kept, so showing every layer again is instant.
  */
 final class FarView {
 
@@ -61,17 +68,22 @@ final class FarView {
     private static final float INSET = 0.05f;
 
     /** Like the ghost boxes, but hidden behind blocks: depth test on, depth not written. */
-    private static final RenderPipeline PIPELINE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
-            .withLocation(Identifier.fromNamespaceAndPath(MinetectureLink.MOD_ID, "pipeline/ghost_far"))
-            .withBindGroupLayout(BindGroupLayouts.PROJECTION)
-            .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-            .withVertexShader("core/position_color")
-            .withFragmentShader("core/position_color")
+    private static final RenderPipeline PIPELINE = GhostShaders.builder("pipeline/ghost_far", false, true)
             .withCull(true) // Only the faces turned toward you: a solid look, half the drawing.
-            .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
             .withPrimitiveTopology(PrimitiveTopology.QUADS)
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
             .withDepthStencilState(Optional.of(new DepthStencilState(DepthStencilState.DEFAULT.depthTest(), false)))
+            .build();
+
+    /**
+     * Drawn first with no color, only depth, so the colored pass shows just the
+     * nearest face of the shell and not the shell's faces behind it.
+     */
+    private static final RenderPipeline DEPTH_PIPELINE = GhostShaders.builder("pipeline/ghost_far_depth", false, true)
+            .withCull(true)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withColorTargetState(new ColorTargetState(Optional.empty(), 0))
+            .withDepthStencilState(Optional.of(new DepthStencilState(DepthStencilState.DEFAULT.depthTest(), true)))
             .build();
 
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
@@ -85,139 +97,242 @@ final class FarView {
     private record Built(int generation, ByteBufferBuilder bytes, MeshData mesh, int[] tiles, int quads) {
     }
 
-    private static volatile int generation;
-    private static Schematic builtFor;
-    private static long builtFilter;
-    private static final java.util.concurrent.atomic.AtomicReference<Built> PENDING = new java.util.concurrent.atomic.AtomicReference<>();
-
-    private static GpuBuffer vertices;
-    /** Per tile: x, y, z (in tiles from the pin), first vertex, vertex count. */
-    private static int[] tiles = new int[0];
-
     private FarView() {
     }
 
-    /** The lowest pin-relative block of the near tiles around {@code p}, along one axis. */
-    static int nearLow(int p, int range) {
-        return Math.floorDiv(p - range, TILE) * TILE;
+    /** The layers to show along one axis, counted from the build's pin. */
+    private record Layers(GhostView.Axis axis, int from, int to) {
+
+        /** What the layer settings show of a build at its pin, or null for every layer. */
+        static Layers of(ShownBuild build) {
+            if (GhostView.mode() == GhostView.LayerMode.ALL) return null;
+            GhostView.Axis axis = GhostView.axis();
+            int pin = switch (axis) {
+                case X -> build.pinX();
+                case Y -> build.pinY();
+                case Z -> build.pinZ();
+            };
+            int[] range = GhostView.layerRange(axis, pin - 100_000, pin + 100_000);
+            return new Layers(axis, range[0] - pin, range[1] - pin);
+        }
+
+        /** True when any of the box from (x, y, z), {@code size} blocks along each side, shows. */
+        boolean shows(int x, int y, int z, int size) {
+            int at = switch (axis) {
+                case X -> x;
+                case Y -> y;
+                case Z -> z;
+            };
+            return at <= to && at + size > from;
+        }
     }
 
-    /** The highest pin-relative block of the near tiles around {@code p}, along one axis. */
-    static int nearHigh(int p, int range) {
-        return Math.floorDiv(p + range, TILE) * TILE + TILE - 1;
+    /** One build's shell, kept per schematic so turning another build on or off doesn't touch it. */
+    private static final class Shell {
+        private volatile int generation;
+        private Schematic builtFor;
+        private long builtFilter;
+        private Layers builtLayers;
+        private final AtomicReference<Built> PENDING = new AtomicReference<>();
+
+        private GpuBuffer vertices;
+        /** Per tile: x, y, z (in tiles from the pin), first vertex, vertex count. */
+        private int[] tiles = new int[0];
+
+
+        /** The build's palettes as block states, read once per shell. */
+        private List<BlockState[]> knownPalettes;
+
+        /**
+         * Starts building the shell when the build, its hidden blocks or the layers changed.
+         * Moving the build keeps the shell: it is stored relative to the corner.
+         */
+        void update(ShownBuild shown, List<BlockState[]> given, Layers layers) {
+            if (given != null) knownPalettes = given;
+            List<BlockState[]> palettes = knownPalettes;
+            if (shown == null) {
+                if (builtFor != null) clear();
+                return;
+            }
+            long filter = filterOf(shown.schematic());
+            if (shown.schematic() == builtFor && filter == builtFilter && Objects.equals(layers, builtLayers)) return;
+            builtFor = shown.schematic();
+            builtFilter = filter;
+            builtLayers = layers;
+            int mine = ++generation;
+            Schematic schematic = shown.schematic();
+            boolean[][] hidden = hiddenOf(schematic);
+            // Many layers at once are a big shell. While Page Up is held, wait for a pause
+            // instead of building and uploading one for every step. One layer is quick.
+            Executor worker = layers == null || layers.from() == layers.to() ? WORKER
+                    : CompletableFuture.delayedExecutor(100, TimeUnit.MILLISECONDS, WORKER);
+            CompletableFuture.runAsync(() -> {
+                if (generation != mine) return; // Asked for something newer already.
+                // Too many faces for a huge build: try again with 2- and then 4-block cells.
+                Built built = null;
+                for (int scale = 1; scale <= 4; scale *= 2) {
+                    built = build(this, mine, schematic, palettes, hidden, layers, scale);
+                    if (built == null || built.quads() < MAX_QUADS || scale == 4) break;
+                    close(built);
+                }
+                if (built == null) return;
+                Built old = PENDING.getAndSet(built);
+                if (old != null) close(old);
+                if (generation != mine) { // Cleared meanwhile, so nothing will pick it up.
+                    Built late = PENDING.getAndSet(null);
+                    if (late != null) close(late);
+                }
+            }, worker).exceptionally(error -> {
+                MinetectureLink.LOGGER.warn("Couldn't build the far view", error);
+                return null;
+            });
+        }
+
+        /** Forgets the shell and frees its graphics memory. */
+        void clear() {
+            generation++;
+            builtFor = null;
+            Built old = PENDING.getAndSet(null);
+            if (old != null) close(old);
+            if (vertices != null) {
+                vertices.close();
+                vertices = null;
+            }
+            tiles = new int[0];
+        }
+
+        /** Uploads a finished shell. Runs on the render thread. */
+        void prepare() {
+            Built built = PENDING.getAndSet(null);
+            if (built == null) return;
+            if (built.generation() != generation) {
+                close(built);
+                return;
+            }
+            if (vertices != null) {
+                vertices.close();
+                vertices = null;
+            }
+            tiles = built.tiles();
+            if (built.mesh() != null) {
+                vertices = RenderSystem.getDevice().createBuffer(
+                        () -> "Minetecture far view", GpuBuffer.USAGE_VERTEX, built.mesh().vertexBuffer());
+            }
+            close(built);
+        }
+
+
+        /**
+         * Draws the tiles that {@code near} doesn't claim: the detailed ghosts draw
+         * those. Consecutive tiles are drawn together, so this is a few dozen draw
+         * calls at most.
+         */
+        void draw(RenderPass pass, Vec3 camera, BlockPos pin, String id, NearTiles near, float alpha) {
+            if (vertices == null || tiles.length == 0 || alpha <= 0.002f) return;
+            GpuBufferSlice transforms = GhostShaders.transform(pin, camera, alpha);
+            RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+
+            pass.pushDebugGroup(() -> "Minetecture far view");
+            for (RenderPipeline pipeline : new RenderPipeline[] {DEPTH_PIPELINE, PIPELINE}) {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
+            GhostShaders.bind(pass);
+            pass.setUniform("DynamicTransforms", transforms);
+            int runStart = -1, runCount = 0;
+            for (int i = 0; i <= tiles.length; i += 5) {
+                boolean out = i == tiles.length || near.drawnNear(id, tiles[i], tiles[i + 1], tiles[i + 2]);
+                if (!out) {
+                    if (runStart < 0) runStart = tiles[i + 3];
+                    runCount += tiles[i + 4];
+                }
+                if ((out || i + 5 >= tiles.length) && runCount > 0) {
+                    pass.setVertexBuffer(0, vertices.slice((long) runStart * VERTEX_BYTES, (long) runCount * VERTEX_BYTES));
+                    int indexCount = runCount / 4 * 6;
+                    // getBuffer() first: growing past 65,535 corners changes type() to 32-bit indices.
+                    GpuBuffer indices = quadIndices.getBuffer(indexCount);
+                    pass.setIndexBuffer(indices, quadIndices.type());
+                    pass.drawIndexed(indexCount, 1, 0, 0, 0);
+                    runStart = -1;
+                    runCount = 0;
+                }
+                if (out) {
+                    runStart = -1;
+                    runCount = 0;
+                }
+            }
+            }
+            pass.popDebugGroup();
+        }
+
     }
+
+    /** The shells of the shown builds, by placed build id. Used on the render thread only. */
+    private static final Map<String, Shell> SHELLS = new HashMap<>();
+    /** The same for the shown layers only. Empty while every layer is shown. */
+    private static final Map<String, Shell> LAYER_SHELLS = new HashMap<>();
+    /** Each shown build's corner, by placed build id, for drawing. */
+    private static final Map<String, BlockPos> PINS = new HashMap<>();
 
     /**
-     * Starts building the shell when the pinned build or its hidden blocks changed.
-     * Moving the pin keeps the shell: it is stored relative to the pin.
+     * Keeps one shell per shown build: new builds get theirs built in the background,
+     * builds no longer shown are freed, and a build whose hidden blocks changed is
+     * built again. Moving a build keeps its shell: shells are stored relative to the corner.
      */
-    static void update(ShownBuild shown, List<BlockState[]> palettes) {
-        if (shown == null) {
-            if (builtFor != null) clear();
-            return;
-        }
-        long filter = filterOf(shown.schematic());
-        if (shown.schematic() == builtFor && filter == builtFilter) return;
-        builtFor = shown.schematic();
-        builtFilter = filter;
-        int mine = ++generation;
-        Schematic schematic = shown.schematic();
-        boolean[][] hidden = hiddenOf(schematic);
-        CompletableFuture.runAsync(() -> {
-            // Too many faces for a huge build: try again with 2- and then 4-block cells.
-            Built built = null;
-            for (int scale = 1; scale <= 4; scale *= 2) {
-                built = build(mine, schematic, palettes, hidden, scale);
-                if (built == null || built.quads() < MAX_QUADS || scale == 4) break;
-                close(built);
+    static void update(Map<String, ShownBuild> shown) {
+        PINS.clear();
+        for (Map.Entry<String, ShownBuild> part : shown.entrySet()) {
+            ShownBuild build = part.getValue();
+            PINS.put(part.getKey(), new BlockPos(build.pinX(), build.pinY(), build.pinZ()));
+            Shell shell = SHELLS.computeIfAbsent(part.getKey(), id -> new Shell());
+            shell.update(build, shell.builtFor == build.schematic() ? null : BuildComparison.palettesOf(build), null);
+            Layers layers = Layers.of(build);
+            if (layers != null) {
+                LAYER_SHELLS.computeIfAbsent(part.getKey(), id -> new Shell()).update(build, shell.knownPalettes, layers);
             }
-            if (built == null) return;
-            Built old = PENDING.getAndSet(built);
-            if (old != null) close(old);
-        }, WORKER).exceptionally(error -> {
-            MinetectureLink.LOGGER.warn("Couldn't build the far view", error);
-            return null;
+        }
+        boolean all = GhostView.mode() == GhostView.LayerMode.ALL;
+        LAYER_SHELLS.entrySet().removeIf(e -> {
+            if (!all && shown.containsKey(e.getKey())) return false;
+            e.getValue().clear();
+            return true;
+        });
+        // A hidden build keeps its shell, so showing it again is instant. Only removed builds are freed.
+        Set<String> placed = new HashSet<>();
+        for (ShownBuilds.Placed p : ShownBuilds.placed()) placed.add(p.id());
+        SHELLS.entrySet().removeIf(e -> {
+            if (shown.containsKey(e.getKey()) || placed.contains(e.getKey())) return false;
+            e.getValue().clear();
+            return true;
         });
     }
 
-    /** Forgets the shell and frees its graphics memory. */
+    /** Forgets every shell and frees its graphics memory. */
     static void clear() {
-        generation++;
-        builtFor = null;
-        Built old = PENDING.getAndSet(null);
-        if (old != null) close(old);
-        if (vertices != null) {
-            vertices.close();
-            vertices = null;
-        }
-        tiles = new int[0];
+        for (Shell shell : SHELLS.values()) shell.clear();
+        for (Shell shell : LAYER_SHELLS.values()) shell.clear();
+        SHELLS.clear();
+        LAYER_SHELLS.clear();
+        PINS.clear();
     }
 
-    /** Uploads a finished shell. Runs on the render thread. */
+    /** Uploads finished shells. Runs on the render thread. */
     static void prepare() {
-        Built built = PENDING.getAndSet(null);
-        if (built == null) return;
-        if (built.generation() != generation) {
-            close(built);
-            return;
-        }
-        if (vertices != null) {
-            vertices.close();
-            vertices = null;
-        }
-        tiles = built.tiles();
-        if (built.mesh() != null) {
-            vertices = RenderSystem.getDevice().createBuffer(
-                    () -> "Minetecture far view", GpuBuffer.USAGE_VERTEX, built.mesh().vertexBuffer());
-        }
-        close(built);
+        for (Shell shell : SHELLS.values()) shell.prepare();
+        for (Shell shell : LAYER_SHELLS.values()) shell.prepare();
     }
 
-    /**
-     * Draws every tile outside the near tiles around {@code near}, a pin-relative block.
-     * Consecutive tiles are drawn together, so this is a few dozen draw calls at most.
-     */
-    static void draw(RenderPass pass, Vec3 camera, BlockPos pin, BlockPos near, int range, float alpha) {
-        if (vertices == null || tiles.length == 0 || near == null) return;
-        int lowX = Math.floorDiv(nearLow(near.getX(), range), TILE), highX = Math.floorDiv(nearHigh(near.getX(), range), TILE);
-        int lowY = Math.floorDiv(nearLow(near.getY(), range), TILE), highY = Math.floorDiv(nearHigh(near.getY(), range), TILE);
-        int lowZ = Math.floorDiv(nearLow(near.getZ(), range), TILE), highZ = Math.floorDiv(nearHigh(near.getZ(), range), TILE);
+    /** Which tiles of a build the detailed ghosts draw, in tiles from its pin. */
+    interface NearTiles {
+        boolean drawnNear(String id, int tx, int ty, int tz);
+    }
 
-        Matrix4f modelView = RenderSystem.getModelViewMatrixCopy().translate(
-                (float) (pin.getX() - camera.x), (float) (pin.getY() - camera.y), (float) (pin.getZ() - camera.z));
-        GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(
-                modelView, new Vector4f(1f, 1f, 1f, alpha), new Vector3f(), new Matrix4f());
-        RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-
-        pass.pushDebugGroup(() -> "Minetecture far view");
-        pass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE, pass.activeSubpass()));
-        RenderSystem.bindDefaultUniforms(pass);
-        pass.setUniform("DynamicTransforms", transforms);
-        int runStart = -1, runCount = 0;
-        for (int i = 0; i <= tiles.length; i += 5) {
-            boolean skip = i == tiles.length
-                    || (tiles[i] >= lowX && tiles[i] <= highX && tiles[i + 1] >= lowY && tiles[i + 1] <= highY
-                    && tiles[i + 2] >= lowZ && tiles[i + 2] <= highZ);
-            if (!skip) {
-                if (runStart < 0) runStart = tiles[i + 3];
-                runCount += tiles[i + 4];
-            }
-            if ((skip || i + 5 >= tiles.length) && runCount > 0) {
-                pass.setVertexBuffer(0, vertices.slice((long) runStart * VERTEX_BYTES, (long) runCount * VERTEX_BYTES));
-                int indexCount = runCount / 4 * 6;
-                // getBuffer() first: growing past 65,535 corners changes type() to 32-bit indices.
-                GpuBuffer indices = quadIndices.getBuffer(indexCount);
-                pass.setIndexBuffer(indices, quadIndices.type());
-                pass.drawIndexed(indexCount, 1, 0, 0, 0);
-                runStart = -1;
-                runCount = 0;
-            }
-            if (skip) {
-                runStart = -1;
-                runCount = 0;
-            }
+    /** Draws every shell, leaving out the tiles that the detailed ghosts draw. */
+    static void drawAll(RenderPass pass, Vec3 camera, float alpha, NearTiles near) {
+        Map<String, Shell> shells = GhostView.mode() == GhostView.LayerMode.ALL ? SHELLS : LAYER_SHELLS;
+        for (Map.Entry<String, Shell> e : shells.entrySet()) {
+            BlockPos pin = PINS.get(e.getKey());
+            if (pin == null) continue;
+            e.getValue().draw(pass, camera, pin, e.getKey(), near, alpha);
         }
-        pass.popDebugGroup();
     }
 
     private static void close(Built built) {
@@ -257,7 +372,7 @@ final class FarView {
                 col = 0;
             }
             if (col == 0) col = 0xA8C8DC; // Glass and others with no map color: pale blue.
-            if (!state.getFluidState().isEmpty() && state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) {
+            if (!state.getFluidState().isEmpty() && state.getBlock() instanceof LiquidBlock) {
                 col = 0x4060E0;
             }
             colors[i] = col | 0xFF000000;
@@ -265,10 +380,7 @@ final class FarView {
         return colors;
     }
 
-    // Shading per side, so the shell reads as a solid shape: up, down, north, south, west, east.
-    private static final float[] SHADE = {1f, 0.55f, 0.8f, 0.8f, 0.65f, 0.65f};
-
-    private static Built build(int mine, Schematic schematic, List<BlockState[]> palettes, boolean[][] hidden, int scale) {
+    private static Built build(Shell owner, int mine, Schematic schematic, List<BlockState[]> palettes, boolean[][] hidden, Layers layers, int scale) {
         record Tile(int x, int y, int z, int region) {
         }
         List<Tile> order = new ArrayList<>();
@@ -285,6 +397,7 @@ final class FarView {
             for (int tx = Math.floorDiv(cx, TILE); tx <= Math.floorDiv(cx + Math.abs(region.sizeX()) - 1, TILE); tx++) {
                 for (int ty = Math.floorDiv(cy, TILE); ty <= Math.floorDiv(cy + Math.abs(region.sizeY()) - 1, TILE); ty++) {
                     for (int tz = Math.floorDiv(cz, TILE); tz <= Math.floorDiv(cz + Math.abs(region.sizeZ()) - 1, TILE); tz++) {
+                        if (layers != null && !layers.shows(tx * TILE, ty * TILE, tz * TILE, TILE)) continue;
                         order.add(new Tile(tx, ty, tz, r));
                     }
                 }
@@ -305,7 +418,7 @@ final class FarView {
         boolean full = false;
         int at = 0;
         for (Tile tile : order) {
-            if (generation != mine) {
+            if (owner.generation != mine) {
                 bytes.close();
                 return null;
             }
@@ -329,6 +442,7 @@ final class FarView {
                                 for (int dx = 0; dx < scale; dx++) {
                                     int lx = bx + dx, ly = by + dy, lz = bz + dz;
                                     if (lx < 0 || ly < 0 || lz < 0 || lx >= sx || ly >= sy || lz >= sz) continue;
+                                    if (layers != null && !layers.shows(lx + corner[0], ly + corner[1], lz + corner[2], 1)) continue;
                                     int index = region.paletteIndexAt(lx, ly, lz);
                                     if (index >= 0 && index < colors.length && colors[index] != 0) {
                                         color = colors[index];
@@ -411,7 +525,7 @@ final class FarView {
                         for (int dv = 0; dv < h; dv++) {
                             Arrays.fill(mask, (v + dv) * n + u, (v + dv) * n + u + w, 0);
                         }
-                        quad(out, d, positive, scale, ox, oy, oz, layer - 1, u, v, w, h, shade(color, SHADE[side]));
+                        quad(out, d, positive, scale, ox, oy, oz, layer - 1, u, v, w, h, color); // The ghost shader shades each face.
                         quads++;
                         u += w;
                     }
@@ -451,10 +565,5 @@ final class FarView {
             float[] corner = corners[reverse ? 3 - i : i];
             out.addVertex(corner[0], corner[1], corner[2]).setColor(color);
         }
-    }
-
-    private static int shade(int argb, float f) {
-        int r = (int) (((argb >> 16) & 0xFF) * f), g = (int) (((argb >> 8) & 0xFF) * f), b = (int) ((argb & 0xFF) * f);
-        return 0xFF000000 | r << 16 | g << 8 | b;
     }
 }

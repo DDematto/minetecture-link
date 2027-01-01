@@ -31,6 +31,10 @@ final class BuildCache {
         if (versionId == null || versionId.isEmpty()) return;
         Properties versions = load();
         versions.setProperty(buildId, versionId);
+        store(versions);
+    }
+
+    private static void store(Properties versions) {
         try {
             Files.createDirectories(file().getParent());
             try (OutputStream out = Files.newOutputStream(file())) {
@@ -44,11 +48,7 @@ final class BuildCache {
     static synchronized void forget(String buildId) {
         Properties versions = load();
         if (versions.remove(buildId) == null) return;
-        try (OutputStream out = Files.newOutputStream(file())) {
-            versions.store(out, "Minetecture build versions on this computer");
-        } catch (IOException e) {
-            // Only costs a download next time.
-        }
+        store(versions);
     }
 
     private static Properties load() {

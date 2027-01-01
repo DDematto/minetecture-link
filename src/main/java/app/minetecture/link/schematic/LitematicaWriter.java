@@ -36,18 +36,9 @@ public final class LitematicaWriter {
             throw new IllegalArgumentException("Palette entry 0 must be air");
         }
 
-        int bits = Math.max(2, 32 - Integer.numberOfLeadingZeros(palette.size() - 1));
-        long[] packed = new long[(int) ((volume * bits + 63) / 64)];
+        long[] packed = pack(blocks, palette.size());
         long totalBlocks = 0;
-        for (int i = 0; i < blocks.length; i++) {
-            long value = blocks[i];
-            if (blocks[i] != 0) totalBlocks++;
-            long startBit = (long) i * bits;
-            int first = (int) (startBit >>> 6);
-            int offset = (int) (startBit & 63);
-            packed[first] |= value << offset;
-            if (offset + bits > 64) packed[first + 1] |= value >>> (64 - offset);
-        }
+        for (int block : blocks) if (block != 0) totalBlocks++;
 
         ListTag paletteTag = new ListTag();
         for (String entry : palette) paletteTag.add(stateTag(entry));
@@ -93,8 +84,23 @@ public final class LitematicaWriter {
         }
     }
 
+    /** Palette indexes packed one after another, with as few bits each as the palette needs. */
+    static long[] pack(int[] blocks, int paletteSize) {
+        int bits = Math.max(2, 32 - Integer.numberOfLeadingZeros(paletteSize - 1));
+        long[] packed = new long[(int) (((long) blocks.length * bits + 63) / 64)];
+        for (int i = 0; i < blocks.length; i++) {
+            long value = blocks[i];
+            long startBit = (long) i * bits;
+            int first = (int) (startBit >>> 6);
+            int offset = (int) (startBit & 63);
+            packed[first] |= value << offset;
+            if (offset + bits > 64) packed[first + 1] |= value >>> (64 - offset);
+        }
+        return packed;
+    }
+
     /** {@code minecraft:oak_log[axis=x]} as {Name: "minecraft:oak_log", Properties: {axis: "x"}}. */
-    private static CompoundTag stateTag(String state) {
+    static CompoundTag stateTag(String state) {
         CompoundTag tag = new CompoundTag();
         int bracket = state.indexOf('[');
         tag.putString("Name", bracket < 0 ? state : state.substring(0, bracket));
@@ -109,7 +115,7 @@ public final class LitematicaWriter {
         return tag;
     }
 
-    private static CompoundTag xyz(int x, int y, int z) {
+    static CompoundTag xyz(int x, int y, int z) {
         CompoundTag tag = new CompoundTag();
         tag.putInt("x", x);
         tag.putInt("y", y);

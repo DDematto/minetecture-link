@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 /**
  * The player's settings, saved as {@code config/minetecture-link.json}.
@@ -23,9 +24,11 @@ public final class Settings {
     /** What is saved. New fields keep their default when an older file lacks them. */
     private static final class Values {
         boolean easyPlace = false;
-        boolean texturedGhosts = true;
+        boolean ghostInfo = true;
+        boolean easyPlaceUnsafe = false;
+        boolean pasteClears = true;
+        boolean showMarkers = true;
         double ghostOpacity = 0.5;
-        int detailRange = 64;
     }
 
     private static Values values;
@@ -52,7 +55,7 @@ public final class Settings {
                             file.getFileName(), e);
                     try {
                         Files.copy(file, file.resolveSibling(file.getFileName() + ".bak"),
-                                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                                StandardCopyOption.REPLACE_EXISTING);
                     } catch (IOException ignored) {
                         // Nothing more to do.
                     }
@@ -76,6 +79,52 @@ public final class Settings {
         return values().easyPlace;
     }
 
+    /**
+     * Whether easy place may also put blocks in mid-air, with nothing to click on.
+     * A normal player can't, so anti-cheat plugins may flag it. Off by default.
+     */
+    public static boolean easyPlaceUnsafe() {
+        return values().easyPlaceUnsafe;
+    }
+
+    public static void setEasyPlaceUnsafe(boolean on) {
+        values().easyPlaceUnsafe = on;
+        save();
+    }
+
+    /**
+     * Whether a paste also clears blocks that are in the way: where the build has
+     * air, the world gets air. On by default, so a paste looks like the build.
+     */
+    public static boolean pasteClears() {
+        return values().pasteClears;
+    }
+
+    public static void setPasteClears(boolean on) {
+        values().pasteClears = on;
+        save();
+    }
+
+    /** Whether the markers made on the website show on placed builds. */
+    public static boolean showMarkers() {
+        return values().showMarkers;
+    }
+
+    public static void setShowMarkers(boolean on) {
+        values().showMarkers = on;
+        save();
+    }
+
+    /** Whether looking at a ghost names its block and states above the hotbar. */
+    public static boolean ghostInfo() {
+        return values().ghostInfo;
+    }
+
+    public static void setGhostInfo(boolean on) {
+        values().ghostInfo = on;
+        save();
+    }
+
     public static void setEasyPlace(boolean on) {
         values().easyPlace = on;
         save();
@@ -92,27 +141,8 @@ public final class Settings {
         values().ghostOpacity = Math.max(0.1, Math.min(1, value));
     }
 
-    /** How far from you ghosts are compared with the world, in blocks. The far view covers the rest. */
-    public static int detailRange() {
-        return Math.max(32, Math.min(128, values().detailRange));
-    }
-
-    /** Sets the range now; saved with {@link #saveNow()}. */
-    public static void setDetailRange(int blocks) {
-        values().detailRange = Math.max(32, Math.min(128, blocks));
-    }
-
     public static void saveNow() {
         save();
     }
 
-    /** Draw ghosts with the blocks' real textures, instead of plain colored boxes. */
-    public static boolean texturedGhosts() {
-        return values().texturedGhosts;
-    }
-
-    public static void setTexturedGhosts(boolean on) {
-        values().texturedGhosts = on;
-        save();
-    }
 }
