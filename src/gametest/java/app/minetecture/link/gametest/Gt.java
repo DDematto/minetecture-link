@@ -275,6 +275,24 @@ final class Gt {
         c.waitTicks(2);
         // Until the client confirms the teleport, the server ignores clicks.
         for (int k = 0; k < 100 && s.computeOnServer(Gt::teleporting); k++) c.waitTick();
+        BlockPos at = BlockPos.containing(target);
+        if (inStep(c, s, at.offset(-1, -1, -1), at.offset(1, 1, 1)) > 0) settle(c);
+    }
+
+    /** Waits until the client's blocks in a box are the server's, and says how many ticks that took: a slow machine gets chunks late. */
+    static int inStep(ClientGameTestContext c, TestServerContext s, BlockPos from, BlockPos to) {
+        for (int k = 0; k < 600; k++) {
+            List<BlockState> server = s.computeOnServer(sv -> blocks(sv.overworld(), from, to));
+            if (c.computeOnClient(mc -> blocks(mc.level, from, to)).equals(server)) return k;
+            c.waitTick();
+        }
+        throw new AssertionError("the client never got the blocks near " + from.toShortString());
+    }
+
+    private static List<BlockState> blocks(net.minecraft.world.level.Level level, BlockPos from, BlockPos to) {
+        List<BlockState> out = new ArrayList<>();
+        for (BlockPos p : BlockPos.betweenClosed(from, to)) out.add(level.getBlockState(p));
+        return out;
     }
 
     private static boolean teleporting(MinecraftServer server) {

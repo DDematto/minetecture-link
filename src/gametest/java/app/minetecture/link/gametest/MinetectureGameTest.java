@@ -101,6 +101,9 @@ public class MinetectureGameTest implements FabricClientGameTest {
                 fly(c, s);
                 c.waitTicks(20);
                 feet = c.computeOnClient(mc -> mc.player.blockPosition());
+                // Commands need their chunks loaded, and a slow machine loads them late.
+                run(s, "forceload add %d %d %d %d", feet.getX() - 48, feet.getZ() - 48, feet.getX() + 72, feet.getZ() + 48);
+                for (int k = 0; k < 1200 && !s.computeOnServer(this::allLoaded); k++) c.waitTick();
 
                 check(c, "ghosts show, and clear as blocks are placed and broken", this::ghostsShowAndClear);
                 check(c, "overlapping builds: a block beats air, the newer build wins, colors follow at once", this::overlap);
@@ -126,6 +129,11 @@ public class MinetectureGameTest implements FabricClientGameTest {
         say(passed.size() + " passed, " + failed.size() + " failed");
         for (String f : failed) say("FAILED " + f);
         if (!failed.isEmpty()) throw new AssertionError(failed.size() + " game test check(s) failed:\n  " + String.join("\n  ", failed));
+    }
+
+    private boolean allLoaded(net.minecraft.server.MinecraftServer server) {
+        for (int x = -48; x <= 72; x += 8) for (int z = -48; z <= 48; z += 8) if (!server.overworld().isLoaded(feet.offset(x, 0, z))) return false;
+        return true;
     }
 
     private void check(ClientGameTestContext c, String name, Check check) {
@@ -381,6 +389,7 @@ public class MinetectureGameTest implements FabricClientGameTest {
                 k++;
             }
             expect(k < 400, "the paste didn't finish in 20 s");
+            inStep(c, s, new BlockPos(x - 1, y - 1, z - 1), new BlockPos(x + 3, y + 3, z + 3));
             settle(c);
             expect(text(block(s, new BlockPos(x, y + 1, z))).equals("oak_log[axis=x]"), "pasted log is " + text(block(s, new BlockPos(x, y + 1, z))));
             expect(text(block(s, new BlockPos(x + 2, y + 1, z + 2))).startsWith("oak_stairs[facing=east"), "pasted stairs are " + text(block(s, new BlockPos(x + 2, y + 1, z + 2))));
@@ -464,6 +473,8 @@ public class MinetectureGameTest implements FabricClientGameTest {
             Settings.setEasyPlace(true);
             mc.mouseHandler.grabMouse();
         });
+        // Near the first one, and only then start: a slow machine gets these chunks late.
+        aim(c, s, new Vec3(x + 0.5, y + 3.4, z + 0.9), new Vec3(x + 0.5, y + 0.3, z + 0.5));
         settle(c);
         List<String> wrong = new ArrayList<>();
         for (int i = 0; i < n; i++) {
@@ -475,6 +486,7 @@ public class MinetectureGameTest implements FabricClientGameTest {
             useOnce(c);
             if (sp.upper() != null || sp.want().startsWith("red_bed")) c.waitTicks(2);
             c.runOnClient(mc -> mc.gui.setScreen(null)); // A sign opens its text screen.
+            for (int k = 0; k < 60 && block(s, cell).isAir(); k++) c.waitTick(); // A server that fell behind places it late.
             String is = text(block(s, cell));
             if (!is.equals(text(state(sp.want())))) wrong.add(sp.want() + " is " + is + " (click " + chosen + ")");
             if (sp.upper() != null && !text(block(s, cell.above())).equals(text(state(sp.upper())))) {
@@ -532,14 +544,20 @@ public class MinetectureGameTest implements FabricClientGameTest {
             Settings.setEasyPlace(true);
             mc.mouseHandler.grabMouse();
         });
+        // Near the first one, and only then start: a slow machine gets these chunks late.
+        aim(c, s, new Vec3(x + 0.5, y + 3.4, z + 0.9), new Vec3(x + 0.5, y + 0.3, z + 0.5));
         settle(c);
-        List<Integer> right = new ArrayList<>(), wrongTurns = new ArrayList<>();
+        List<Integer> right = new ArrayList<>();
+        List<String> wrongTurns = new ArrayList<>();
         for (int r = 0; r < 16; r++) {
             BlockPos cell = new BlockPos(x + r * 3, y, z);
             aim(c, s, new Vec3(cell.getX() + 0.5, y + 3.4, cell.getZ() + 0.9), Vec3.atCenterOf(cell).add(0, -0.2, 0));
             useOnce(c);
             c.runOnClient(mc -> mc.gui.setScreen(null));
-            (text(block(s, cell)).equals(text(state(turned(r)))) ? right : wrongTurns).add(r);
+            // A server that fell behind places it late.
+            for (int k = 0; k < 60 && block(s, cell).isAir(); k++) c.waitTick();
+            if (text(block(s, cell)).equals(text(state(turned(r))))) right.add(r);
+            else wrongTurns.add(r + " is " + text(block(s, cell)));
             waitMs(c, 350);
         }
         settle(c);
@@ -1043,6 +1061,7 @@ public class MinetectureGameTest implements FabricClientGameTest {
             settle(c);
             c.runOnClient(mc -> CreativePaste.start(ShownBuilds.get(id).get().build()));
             for (int k = 0; k < 400 && c.computeOnClient(mc -> CreativePaste.running()); k++) c.waitTick();
+            inStep(c, s, pin.offset(-8, 0, -8), pin.offset(8, 4, 8));
             settle(c);
             List<String> wrong = new ArrayList<>();
             for (var cell : cells.entrySet()) {
