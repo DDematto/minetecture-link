@@ -1,0 +1,109 @@
+# Minecraft 26.4 moved render pipelines to blaze3d and gave render passes a layout.
+@ *
+~ com\.mojang\.blaze3d\.pipeline\.RenderPipeline;
++ com.mojang.renderpearl.api.pipeline.RenderPipeline;
+@ *
+~ new ColorTargetState\(Optional\.empty\(\), 0\)
++ new ColorTargetState(Optional.empty(), com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM, 0)
+@ *
+~ , pass\.activeSubpass\(\)\)
++ )
+@ render/GhostShaders.java
+- import net.minecraft.client.renderer.pipeline.RenderPipelines;
+-
++
+
+- RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
++ RenderPipeline.builder()
+
+-                 .withBindGroupLayout(BindGroupLayouts.PROJECTION)
++                 .withBindGroupLayout(BindGroupLayouts.GLOBALS)
++                 .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+
+@ render/GhostRenderer.java
+- import net.minecraft.client.renderer.RenderPassLayouts;
+-
++
+
+- () -> "Minetecture ghosts", RenderPassLayouts.COLOR_DEPTH, target
++ () -> "Minetecture ghosts", target
+
+- import net.minecraft.client.renderer.texture.TextureHandle;
++ import net.minecraft.client.renderer.texture.AbstractTexture;
+
+- TextureHandle atlas
++ AbstractTexture atlas
+
+- atlas.textureView(), atlas.sampler()
++ atlas.getTextureView(), atlas.getSampler()
+
+# Fabric doesn't hand out the level's render pass here, so ghosts always get their own a little later.
+- LevelTranslucentRenderContext;
++ LevelRenderContext;
+
+-  * <p>Ghosts are drawn with the level, right after water and stained glass. Two things replace
+-  * how the level draws those, and then the ghosts get a render pass of their own a little later:
+-  * <ul>
+-  *   <li>The Improved Transparency setting: once see-through things are done. Not later, because
+-  *       Minecraft wipes the level's depth before it draws labels that show through walls.</li>
++  * <p>Ghosts get a render pass of their own, after the level's:
++  * <ul>
++  *   <li>Without a shader pack: once see-through things are done. Not later, because
++  *       Minecraft wipes the level's depth before it draws labels that show through walls.</li>
+
+-     /** Draws the selection box and the ghosts with the level, or notes the view to draw them later. */
+-     private static void afterTranslucentTerrain(LevelTranslucentRenderContext context) {
+-         RenderPass pass = context.renderPass();
+-         Vec3 camera = context.levelState().cameraRenderState.pos;
+-         // A shader pack swaps Minecraft's render pass for its own and closes this one.
+-         boolean closed = pass instanceof RenderPassAccessor accessor && accessor.minetecture$isClosed();
+-         if (context.oitStage() == null && !closed) {
+-             later = Later.NO;
+-             drawSelection(pass, camera);
+-             drawGhosts(pass, camera);
+-             return;
+-         }
+-         later = closed ? Later.AFTER_SHADERS : Later.BEFORE_LABELS;
++     /** Notes the view, to draw the selection box and the ghosts with it a little later. */
++     private static void afterTranslucentTerrain(LevelRenderContext context) {
++         Vec3 camera = context.levelState().cameraRenderState.pos;
++         later = ShaderPacks.inUse() ? Later.AFTER_SHADERS : Later.BEFORE_LABELS;
+
+- import app.minetecture.link.mixin.client.RenderPassAccessor;
+-
++
+
+@ minetecture-link.client.mixins.json
+-     "MouseHandlerMixin",
+-     "RenderPassAccessor"
++     "MouseHandlerMixin"
+
+# 26.4 lets a texture load itself from an encoded picture, and puts the mouse in GuiGraphicsExtractor.
+@ screen/BuildPreviews.java
+- import net.minecraft.client.renderer.texture.Base64TextureProvider2d;
++ import com.mojang.blaze3d.platform.NativeImage;
++ import net.minecraft.client.renderer.texture.DynamicTexture;
+
+- import java.util.Base64;
++ import java.io.IOException;
+
+- registerProvider(texture,
+-                     new Base64TextureProvider2d(Base64.getEncoder().encodeToString(png)));
++ register(texture,
++                     new DynamicTexture(() -> "Minetecture build preview", NativeImage.read(png)));
+
+-         } catch (RuntimeException e) {
+-             MinetectureLink.LOGGER.warn("Couldn't show
++         } catch (IOException | RuntimeException e) {
++             MinetectureLink.LOGGER.warn("Couldn't show
+
+@ *
+~ (extractContents|extractWidgetRenderState|extractBackground|extractRenderState)\(GuiGraphicsExtractor graphics\)
++ $1(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTicks)
+@ screen/MinetectureScreen.java
+- super.extractRenderState(graphics);
++ super.extractRenderState(graphics, mouseX, mouseY, partialTicks);
+
+@ GameRendererMixin.java
+-                     + "Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Z)V"))
++                     + "Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lorg/joml/Vector4f;ZZ)V"))

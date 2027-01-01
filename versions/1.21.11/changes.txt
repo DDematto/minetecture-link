@@ -1,0 +1,187 @@
+# Fabric API's names.
+@ *
+~ \bKeyMappingHelper\.registerKeyMapping\b
++ KeyBindingHelper.registerKeyBinding
+@ *
+~ fabric\.api\.client\.keymapping\.v1\.KeyMappingHelper
++ fabric.api.client.keybinding.v1.KeyBindingHelper
+@ *
+~ \bClientCommands\b
++ ClientCommandManager
+@ *
+~ rendering\.v1\.level\.LevelRender
++ rendering.v1.world.WorldRender
+@ *
+~ \bLevelRender(Events|Context)\b
++ WorldRender$1
+
+# Messages to the player.
+@ *
+~ ((?:this\.minecraft|client)\.player|\bplayer)\.sendOverlayMessage\(
++ app.minetecture.link.client.Say.overlay($1, 
+@ *
+~ ((?:this\.minecraft|client)\.player)\.sendSystemMessage\(
++ app.minetecture.link.client.Say.chat($1, 
+
+@ render/EasyPlace.java
+~ \bContainerInput\b
++ ClickType
+- .handleContainerInput(
++ .handleInventoryMouseClick(
+
+# The menu: Minecraft drew it straight away instead of noting it down first.
+@ *
+~ \bGuiGraphicsExtractor\b
++ GuiGraphics
+@ *
+~ \bextractContents\(
++ renderContents(
+@ *
+~ \bextractWidgetRenderState\(
++ renderWidget(
+@ *
+~ \bextractBackground\(
++ renderBackground(
+@ *
+~ \bextractRenderState\(
++ render(
+@ *
+~ \bgraphics\.centeredText\(
++ graphics.drawCenteredString(
+@ *
+~ \bgraphics\.text\(
++ graphics.drawString(
+@ *
+~ \bgraphics\.item\(
++ graphics.renderItem(
+@ *
+~ \bgraphics\.outline\(
++ graphics.renderOutline(
+
+# Pipelines named their depth and color settings one by one.
+@ render/GhostRenderer.java
+- import com.mojang.blaze3d.pipeline.ColorTargetState;
++
+
+- import com.mojang.blaze3d.pipeline.DepthStencilState;
++ import com.mojang.blaze3d.platform.DepthTestFunction;
+
+~ \n    /\*\* The color pass: tested.*\n.*\n.*\n
++
+
+~ \.withColorTargetState\(new ColorTargetState\(BlendFunction\.TRANSLUCENT\)\)
++ .withBlend(BlendFunction.TRANSLUCENT)
+
+~ \.withDepthStencilState\(Optional\.of\(COLOR_DEPTH\)\)
++ .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST).withDepthWrite(false).withDepthBias(DEPTH_BIAS, DEPTH_BIAS)
+
+~ \.withColorTargetState\(new ColorTargetState\(Optional\.empty\(\), 0\)\)
++ .withoutBlend().withColorWrite(false)
+
+-                 .withDepthStencilState(Optional.of(new DepthStencilState(
+-                         DepthStencilState.DEFAULT.depthTest(), true, DEPTH_BIAS, DEPTH_BIAS)))
++                 .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST).withDepthWrite(true).withDepthBias(DEPTH_BIAS, DEPTH_BIAS)
+
+- WorldRenderEvents.AFTER_TRANSLUCENT_TERRAIN
++ WorldRenderEvents.END_MAIN
+
+@ render/FarView.java
+- import com.mojang.blaze3d.pipeline.ColorTargetState;
++
+
+- import com.mojang.blaze3d.pipeline.DepthStencilState;
++ import com.mojang.blaze3d.platform.DepthTestFunction;
+
+~ \.withColorTargetState\(new ColorTargetState\(BlendFunction\.TRANSLUCENT\)\)
++ .withBlend(BlendFunction.TRANSLUCENT)
+
+~ \.withColorTargetState\(new ColorTargetState\(Optional\.empty\(\), 0\)\)
++ .withoutBlend().withColorWrite(false)
+
+~ \.withDepthStencilState\(Optional\.of\(new DepthStencilState\(DepthStencilState\.DEFAULT\.depthTest\(\), (true|false)\)\)\)
++ .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST).withDepthWrite($1)
+
+# Block models. A resource reload kept the object that holds them and swapped what's inside, so one
+# block's model tells whether they changed.
+@ render/GhostModels.java
+~ import net\.minecraft\.client\.color\.block\.BlockTintSource;\n
++
+
+- net.minecraft.client.renderer.block.BlockStateModelSet
++ net.minecraft.client.renderer.block.BlockModelShaper
+
+- net.minecraft.client.renderer.block.dispatch.BlockStateModelPart
++ net.minecraft.client.renderer.block.model.BlockModelPart
+
+- net.minecraft.client.resources.model.geometry.BakedQuad
++ net.minecraft.client.renderer.block.model.BakedQuad
+
+~ \bBlockStateModelPart\b
++ BlockModelPart
+
+-     private final BlockStateModelSet models;
++     private final BlockModelShaper models;
++     private final Object loaded;
+
+-         this.models = client.getModelManager().getBlockStateModelSet();
++         this.models = client.getModelManager().getBlockModelShaper();
++         this.loaded = loaded(client);
+
+-         return models == client.getModelManager().getBlockStateModelSet();
+-     }
++         return loaded == loaded(client);
++     }
++
++     /** Another object after every resource reload. */
++     static Object loaded(Minecraft client) {
++         return client.getModelManager().getBlockModelShaper()
++                 .getBlockModel(net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
++     }
+
+~ models\.get\(state\)
++ models.getBlockModel(state)
+
+~ models\.getParticleMaterial\(state\)\.sprite\(\)
++ models.getParticleIcon(state)
+
+- quad.materialInfo().isTinted()
++ quad.isTinted()
+
+-             BlockTintSource source = colors.getTintSource(state, quad.materialInfo().tintIndex());
+-             if (source != null) color = multiply(tint, source.color(state));
++             color = multiply(tint, colors.getColor(state, null, null, quad.tintIndex()));
+
+@ render/GhostSections.java
+~ import net\.minecraft\.client\.renderer\.block\.BlockStateModelSet;\n
++
+
+- private static BlockStateModelSet modelSet;
++ private static Object modelSet;
+
+~ client\.getModelManager\(\)\.getBlockStateModelSet\(\)
++ GhostModels.loaded(client)
+
+@ GameRendererMixin.java
+- Lnet/minecraft/client/DeltaTracker;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;"
++ Lnet/minecraft/client/DeltaTracker;ZLnet/minecraft/client/Camera;"
+- Lorg/joml/Matrix4fc;Lcom/mojang
++ Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lcom/mojang
+- Lorg/joml/Vector4f;Z"
+-                     + "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;)V"))
++ Lorg/joml/Vector4f;Z)V"))
+
+@ render/GhostRenderer.java
+- context.levelState()
++ context.worldState()
+
+# These versions run on Java 21.
+@ minetecture-link.client.mixins.json
+- JAVA_25
++ JAVA_21
+@ resources/minetecture-link.mixins.json
+- JAVA_25
++ JAVA_21
+
+@ MinetectureGameTest.java
+- mc.resizeGui()
++ mc.resizeDisplay()

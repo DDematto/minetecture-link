@@ -1,0 +1,84 @@
+# Minecraft 26.3 moved its graphics classes to renderpearl.
+@ *
+~ com\.mojang\.renderpearl\.api\.pipeline\.PrimitiveTopology
++ com.mojang.blaze3d.PrimitiveTopology
+@ *
+~ com\.mojang\.renderpearl\.api\.GpuFormat
++ com.mojang.blaze3d.GpuFormat
+@ *
+~ com\.mojang\.renderpearl\.api\.pipeline\.
++ com.mojang.blaze3d.pipeline.
+@ *
+~ com\.mojang\.renderpearl\.api\.buffers\.
++ com.mojang.blaze3d.buffers.
+@ *
+~ com\.mojang\.renderpearl\.api\.commands\.
++ com.mojang.blaze3d.systems.
+@ *
+~ pass\.setPipeline\(RenderSystem\.getCompiledPipeline\((.*)\)\);
++ pass.setPipeline($1);
+@ render/GhostRenderer.java
+- pass.setUniform("Sampler0",
++ pass.bindTexture("Sampler0",
+
+- LevelRenderEvents.BEFORE_RENDER_PASS
++ LevelRenderEvents.START_MAIN
+
+# The level isn't one long render pass yet, so ghosts can be drawn right after see-through terrain.
+-  * <p>Ghosts get a render pass of their own, after the level's:
+-  * <ul>
+-  *   <li>Without a shader pack: once see-through things are done. Not later, because
+-  *       Minecraft wipes the level's depth before it draws labels that show through walls.</li>
++  * <p>Ghosts get a render pass of their own:
++  * <ul>
++  *   <li>Without a shader pack: right after water and stained glass.</li>
+
+-         drawnProjection = RenderSystem.getProjectionMatrixBuffer();
+-     }
+-
+-     /** Improved Transparency is done, and labels are next. Called by LevelRendererMixin. */
+-     public static void beforeLabels() {
+-         if (later == Later.BEFORE_LABELS) drawLater();
+-     }
++         drawnProjection = RenderSystem.getProjectionMatrixBuffer();
++         if (later == Later.NO) drawLater();
++     }
+
+- Later.AFTER_SHADERS : Later.BEFORE_LABELS;
++ Later.AFTER_SHADERS : Later.NO;
+
+- NO, BEFORE_LABELS, AFTER_SHADERS
++ NO, AFTER_SHADERS
+
+@ minetecture-link.client.mixins.json
+-     "LevelRendererMixin",
+-
++
+
+@ GameRendererMixin.java
+-             target = "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;"
+-                     + "ZLnet/minecraft/client/renderer/state/level/CameraRenderState;"
+-                     + "Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lorg/joml/Vector4f;ZZ)V"))
++             target = "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;"
++                     + "Lnet/minecraft/client/DeltaTracker;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;"
++                     + "Lorg/joml/Matrix4fc;Lcom/mojang/blaze3d/buffers/GpuBufferSlice;Lorg/joml/Vector4f;Z)V"))
+
+# Shaders used Minecraft's own import line.
+@ shaders/core/ghost.vsh
+~ #include <
++ #moj_import <
+@ shaders/core/ghost.fsh
+~ #include <
++ #moj_import <
+
+# Keys came from GLFW.
+@ input/Keybinds.java
+- InputConstants.Type.KEYBOARD
++ InputConstants.Type.KEYSYM
+
+@ screen/MinetectureScreen.java
+- Blaze3D.openPath(
++ Util.getPlatform().openPath(
+
+- import com.mojang.blaze3d.Blaze3D;
++ import net.minecraft.util.Util;

@@ -1,0 +1,103 @@
+# Names.
+@ *
+~ \bnet\.minecraft\.resources\.Identifier\b
++ net.minecraft.resources.ResourceLocation
+@ *
+~ \bIdentifier\b
++ ResourceLocation
+@ *
+~ \bnet\.minecraft\.util\.Util\b
++ net.minecraft.Util
+@ *
+~ \brenderContents\(
++ renderWidget(
+@ *
+~ \bgraphics\.renderOutline\(
++ graphics.submitOutline(
+
+# Operators had a level, not permissions by name.
+@ paste/CreativePaste.java
+~ import net\.minecraft\.server\.permissions\.Permissions;\n
++
+
+- player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)
++ player.hasPermissions(2)
+
+# Markers are drawn by MarkerShapes: Gizmos didn't exist.
+@ render/BuildMarkers.java
+~ import net\.minecraft\.gizmos\..*\n
++
+
+- ClientTickEvents.END_CLIENT_TICK.register(BuildMarkers::draw);
++ ClientTickEvents.END_CLIENT_TICK.register(BuildMarkers::draw);
++         MarkerShapes.register();
+
+-     private static void draw(Minecraft client) {
++     private static void draw(Minecraft client) {
++         MarkerShapes.clear();
+
+- Gizmos.cuboid(box, GizmoStyle.stroke(color, WIDTH));
++ MarkerShapes.box(box, color);
+
+- Gizmos.billboardText(marker.name(), at, TextGizmo.Style.forColorAndCentered(color).withScale(scale)).setAlwaysOnTop();
++ MarkerShapes.name(marker.name(), at, color, scale);
+
+- Gizmos.line(a, b, color, WIDTH);
++ MarkerShapes.line(a, b, color);
+
+~ \n    private static final float WIDTH = .*
++
+
+- Drawn with Minecraft's own debug shapes, which it collects each tick.
++ Its shapes are collected each tick and drawn by {@link MarkerShapes}.
+
+# A texture knew how to be sampled, and the shader's data had a line width.
+@ render/DrawList.java
+- import com.mojang.blaze3d.textures.GpuSampler;
++
+
+-     void bindTexture(String name, GpuTextureView texture, GpuSampler sampler) {
+-         steps.add(pass -> pass.bindTexture(name, texture, sampler));
++     void bindTexture(String name, GpuTextureView texture) {
++         steps.add(pass -> pass.bindSampler(name, texture));
+
+@ render/GhostRenderer.java
+- , atlas.getTextureView(), atlas.getSampler());
++ , atlas.getTextureView());
+
+@ render/GhostShaders.java
+- offset, NO_TEXTURE_CHANGE);
++ offset, NO_TEXTURE_CHANGE, 1f);
+
+# A quad's corners were packed into whole numbers: x, y, z, color, u, v, light, normal.
+@ render/GhostModels.java
+~ import net\.minecraft\.client\.model\.geom\.builders\.UVPair;\n
++
+
+~ import org\.joml\.Vector3fc;\n
++
+
+-             Vector3fc p = quad.position(i);
+-             long uv = quad.packedUV(i);
+-             out.addVertex(x + p.x(), y + p.y(), z + p.z())
+-                     .setUv(UVPair.unpackU(uv), UVPair.unpackV(uv))
++             int[] packed = quad.vertices();
++             int at = i * (packed.length / 4);
++             out.addVertex(x + Float.intBitsToFloat(packed[at]), y + Float.intBitsToFloat(packed[at + 1]),
++                             z + Float.intBitsToFloat(packed[at + 2]))
++                     .setUv(Float.intBitsToFloat(packed[at + 4]), Float.intBitsToFloat(packed[at + 5]))
+
+@ pins/PinStore.java
+- dimension().identifier()
++ dimension().location()
+
+# Game rules had other names.
+@ MinetectureGameTest.java
+- gamerule advance_time false
++ gamerule doDaylightCycle false
+@ MinetectureGameTest.java
+- gamerule spawn_mobs false
++ gamerule doMobSpawning false
+@ MinetectureGameTest.java
+- gamerule block_drops false
++ gamerule doTileDrops false

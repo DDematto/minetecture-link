@@ -1,9 +1,17 @@
 plugins {
-    id 'net.fabricmc.fabric-loom' version '1.20-SNAPSHOT'
+    id 'net.fabricmc.fabric-loom' version '1.20-SNAPSHOT' apply false
+    id 'net.fabricmc.fabric-loom-remap' version '1.20-SNAPSHOT' apply false
     id 'maven-publish'
 }
 
-version = project.mod_version
+// Which Minecraft version to build for: -Pmc=26.3, or the newest one without it.
+apply from: 'gradle/versions.gradle'
+
+// Minecraft 1.21 and its updates came with scrambled names, which Loom translates.
+def scrambled = mcVersion.minecraft.startsWith('1.')
+apply plugin: scrambled ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+
+version = "$project.mod_version+mc$mcName"
 group = project.maven_group
 
 base {
@@ -29,6 +37,29 @@ loom {
     }
 }
 
+// Tests that play the game (src/gametest), offline: gradlew runClientGameTest
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = "minetecture-link-test"
+        enableGameTests = false
+        enableClientGameTests = true
+        eula = true
+    }
+}
+
+// The game gets a folder of its own under build/ and a stand-in website on 127.0.0.1,
+// so no real account or file is touched. None of this is part of the released jar.
+tasks.matching { it.name == "runClientGameTest" }.configureEach {
+    def own = layout.buildDirectory.dir("gametest-home").get().asFile
+    doFirst {
+        project.delete(own)
+        own.mkdirs()
+    }
+    environment "APPDATA", new File(own, "appdata").absolutePath
+    environment "XDG_CONFIG_HOME", new File(own, "config").absolutePath
+    systemProperty "minetecture.gametest.home", own.absolutePath
+}
 
 repositories {
     // Add repositories to retrieve artifacts from in here.
@@ -40,10 +71,11 @@ repositories {
 
 dependencies {
     // To change the versions see the gradle.properties file
-    minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-
-    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    minecraft "com.mojang:minecraft:${mcVersion.minecraft}"
+    if (scrambled) mappings loom.officialMojangMappings()
+    def mod = scrambled ? 'modImplementation' : 'implementation'
+    add(mod, "net.fabricmc:fabric-loader:${project.loader_version}")
+    add(mod, "net.fabricmc.fabric-api:fabric-api:${mcVersion.fabric_api}")
 
     // Tests (src/test/java). Offline only: they never call the website.
     testImplementation platform("org.junit:junit-bom:${project.junit_version}")
@@ -57,18 +89,18 @@ test {
 
 processResources {
     inputs.property "version", project.version
-    inputs.property "minecraft_version", project.minecraft_version
+    inputs.property "minecraft_version", mcVersion.works_with
     inputs.property "loader_version", project.loader_version
     filteringCharset "UTF-8"
 
     filesMatching("fabric.mod.json") {
         expand "version": project.version,
-                "minecraft_version": project.minecraft_version,
+                "minecraft_version": mcVersion.works_with,
                 "loader_version": project.loader_version
     }
 }
 
-def targetJavaVersion = 25
+def targetJavaVersion = mcVersion.java as int
 tasks.withType(JavaCompile).configureEach {
     // ensure that the encoding is set to UTF-8, no matter what the system default is
     // this fixes some edge cases with special characters not displaying correctly
@@ -77,6 +109,13 @@ tasks.withType(JavaCompile).configureEach {
     it.options.encoding = "UTF-8"
     if (targetJavaVersion >= 10 || JavaVersion.current().isJava10Compatible()) {
         it.options.release.set(targetJavaVersion)
+    }
+}
+
+// Play an older version on the Java it comes with, not the one Gradle runs on.
+tasks.withType(JavaExec).configureEach {
+    if (JavaVersion.current().majorVersion as int != targetJavaVersion) {
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(targetJavaVersion) }
     }
 }
 
@@ -92,10 +131,12 @@ java {
 }
 
 jar {
-    from("LICENSE") {
-        rename { "${it}_${project.archives_base_name}" }
+    from("LICENSE.txt") {
+        rename { "LICENSE_${project.archives_base_name}.txt" }
     }
 }
+
+useVersionSources()
 
 // configure the maven publication
 publishing {

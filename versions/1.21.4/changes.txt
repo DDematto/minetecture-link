@@ -1,0 +1,135 @@
+# NBT tags had no answers to fall back on, so Nbt gives them.
+@ LitematicaReader.java
+- root.getCompoundOrEmpty("Metadata")
+-                 .getStringOr("Name", "Unnamed")
++ Nbt.getStringOr(Nbt.getCompoundOrEmpty(root, "Metadata"), "Name", "Unnamed")
+@ *
+~ (\w+)\.getCompoundOrEmpty\((\w+)\)\.getStringOr\(
++ Nbt.getStringOr(Nbt.getCompoundOrEmpty($1, $2), 
+@ *
+~ \b(?!Nbt\b)(\w+)\.(getIntOr|getDoubleOr|getStringOr|getCompoundOrEmpty|getListOrEmpty)\(
++ Nbt.$2($1, 
+@ *
+~ \.getLongArray\("BlockStates"\)\s*\.orElse\(new long\[0\]\)
++ .getLongArray("BlockStates")
+@ LitematicaReader.java
+~ \.keySet\(\)
++ .getAllKeys()
+@ LitematicaEditor.java
+~ \.keySet\(\)
++ .getAllKeys()
+
+# There were no pipelines or render passes: GhostPipeline and DrawList set Minecraft's drawing state.
+@ *
+~ \bimport com\.mojang\.blaze3d\.pipeline\.(RenderPipeline|BlendFunction);\n
++
+@ *
+~ \bimport com\.mojang\.blaze3d\.platform\.DepthTestFunction;\n
++
+@ *
+~ \bRenderPipeline\b
++ GhostPipeline
+@ *
+~ \.withBlend\(BlendFunction\.TRANSLUCENT\)|\.withDepthTestFunction\(DepthTestFunction\.LEQUAL_DEPTH_TEST\)|\.withoutBlend\(\)
++
+@ *
+~ \.withDepthBias\(DEPTH_BIAS, DEPTH_BIAS\)
++ .withDepthBias(DEPTH_BIAS)
+@ *
+~ \bcom\.mojang\.blaze3d\.buffers\.GpuBuffer\b
++ com.mojang.blaze3d.vertex.VertexBuffer
+@ *
+~ \bGpuBuffer\b
++ VertexBuffer
+@ *
+~ RenderSystem\.getDevice\(\)\.createBuffer\(\s*\(\) -> "[^"]*", [\w.]+, [\w.]+, (.*)\.vertexBuffer\(\)\);
++ DrawList.upload($1);
+@ *
+~ \n *GhostShaders\.bind\(pass\);
++
+@ render/GhostRenderer.java
+- atlas.getTexture()
++ atlas.getId()
+
+# Block models: one model per state, asked for one side at a time.
+@ render/GhostModels.java
+- import net.minecraft.client.renderer.block.model.BlockModelPart;
++ import net.minecraft.client.resources.model.BakedModel;
+
+- private final List<BlockModelPart> parts = new ArrayList<>();
++ private long seed;
+
+~ random\.setSeed\(state\.getSeed\((.*)\)\);\n\s*parts\.clear\(\);\n\s*models\.getBlockModel\(state\)\.collectParts\(random, parts\);
++ seed = state.getSeed($1);
++         BakedModel model = models.getBlockModel(state);
+
+~ for \(BlockModelPart part : parts\) \{
++ {
+
+~ \bpart\.getQuads\(
++ quads(model, state, 
+
+-     private void quad(VertexConsumer out,
++     /** A model with several looks picks one by the block's place, the same for every side. */
++     private List<BakedQuad> quads(BakedModel model, BlockState state, Direction side) {
++         random.setSeed(seed);
++         return model.getQuads(state, side, random);
++     }
++
++     private void quad(VertexConsumer out,
+
+- import java.util.ArrayList;
++
+
+- quad.tintIndex()
++ quad.getTintIndex()
+
+- quad.vertices()
++ quad.getVertices()
+
+@ render/EasyPlace.java
+~ \binventory\.getSelectedSlot\(\)
++ inventory.selected
+
+~ \binventory\.getSelectedItem\(\)
++ inventory.getSelected()
+
+~ \binventory\.setSelectedSlot\(
++ inventory.setSelectedHotbarSlot(
+
+@ screen/MaterialList.java
+- .getNonEquipmentItems()
++ .items
+
+@ screen/BuildPreviews.java
+~ new DynamicTexture\(\(\) -> "[^"]*", 
++ new DynamicTexture(
+
+@ screen/MinetectureScreen.java
+- this.minecraft.mouseHandler.getScaledXPos(this.minecraft.getWindow());
++ this.minecraft.mouseHandler.xpos() * this.width / this.minecraft.getWindow().getScreenWidth();
+
+- this.minecraft.mouseHandler.getScaledYPos(this.minecraft.getWindow());
++ this.minecraft.mouseHandler.ypos() * this.height / this.minecraft.getWindow().getScreenHeight();
+
+@ LitematicaEditorTest.java
+- region(root).getListOrEmpty("TileEntities")
++ Nbt.getListOrEmpty(region(root), "TileEntities")
+
+- region(root).getListOrEmpty("Entities").getCompoundOrEmpty(0).getListOrEmpty("Pos")
++ Nbt.getListOrEmpty(Nbt.getCompoundOrEmpty(Nbt.getListOrEmpty(region(root), "Entities"), 0), "Pos")
+
+- Nbt.getCompoundOrEmpty(root, "Metadata").getLongOr("TotalBlocks", 0)
++ Nbt.getIntOr(Nbt.getCompoundOrEmpty(root, "Metadata"), "TotalBlocks", 0)
+
+- Nbt.getCompoundOrEmpty(root, "Regions").getCompoundOrEmpty("Hut")
++ Nbt.getCompoundOrEmpty(Nbt.getCompoundOrEmpty(root, "Regions"), "Hut")
+
+@ gametest/Gt.java
+- mc.player.snapTo(
++ mc.player.moveTo(
+
+# The commands had no "strict", so a paste sets off block updates: sand without support falls, and water flows.
+@ paste/CreativePaste.java
+~ \+ block \+ " strict"
++ + block

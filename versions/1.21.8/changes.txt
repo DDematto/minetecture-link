@@ -1,0 +1,73 @@
+# Fabric API's drawing events: other names and moments.
+@ *
+~ \bfabric\.api\.client\.rendering\.v1\.world\.WorldRender
++ fabric.api.client.rendering.v1.WorldRender
+
+@ render/GhostRenderer.java
+-         WorldRenderEvents.END_EXTRACTION.register(context -> extract());
+-         WorldRenderEvents.START_MAIN.register(context -> prepare());
+-         WorldRenderEvents.END_MAIN.register(
++         WorldRenderEvents.START.register(context -> {
++             extract();
++             prepare();
++         });
++         WorldRenderEvents.LAST.register(
+
+- context.worldState().cameraRenderState.pos;
++ context.camera().getPosition();
+
+@ render/MarkerShapes.java
+- context.matrices()
++ context.matrixStack()
+
+@ GameRendererMixin.java
+- Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lcom/mojang
++ Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lcom/mojang
+
+# Keys came as numbers, and a key's category was text.
+@ input/Keybinds.java
+- KeyMapping.Category category = KeyMapping.Category.register(ResourceLocation.fromNamespaceAndPath(MinetectureLink.MOD_ID, "main"));
++ String category = "key.category." + MinetectureLink.MOD_ID + ".main";
+
+- KeyMapping.Category category
++ String category
+
+@ select/Selection.java
+- client.hasControlDown()
++ net.minecraft.client.gui.screens.Screen.hasControlDown()
+
+@ screen/MinetectureScreen.java
+~ import net\.minecraft\.client\.input\..*\n
++
+
+- onPress(InputWithModifiers input)
++ onPress()
+
+- private boolean nudge(KeyEvent event) {
++ private boolean nudge(int key) {
+
+- event.hasShiftDown()
++ hasShiftDown()
+
+- public boolean keyPressed(KeyEvent event) {
++ public boolean keyPressed(int key, int scan, int modifiers) {
+
+~ \bevent\.key\(\)
++ key
+
+~ \bnudge\(event\)
++ nudge(key)
+
+~ \bkeyPressed\(event\)
++ keyPressed(key, scan, modifiers)
+
+@ *
+~ \bgraphics\.submitOutline\(
++ graphics.renderOutline(
+
+@ MinetectureGameTest.java
+~ import net\.minecraft\.client\.input\.\w+;\n
++
+@ MinetectureGameTest.java
+- w.onClick(new MouseButtonEvent(w.getX() + 2, w.getY() + 2, new MouseButtonInfo(0, 0)), false)
++ w.onClick(w.getX() + 2, w.getY() + 2)

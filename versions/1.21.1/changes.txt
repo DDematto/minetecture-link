@@ -1,0 +1,114 @@
+# Shaders were objects that Minecraft loads. They had no switches, so each kind is a file of its own.
+@ shaders/core/ghost.json
+- minetecture-link:core/ghost
++ minetecture-link:ghost
+@ shaders/core/ghost_textured.json
+- minetecture-link:core/ghost
++ minetecture-link:ghost_textured
+@ GhostRenderer.java
+- public static void register() {
++ public static void register() {
++         GhostShaders.register();
+@ *
+- import net.minecraft.client.renderer.CompiledShaderProgram;
++ import net.minecraft.client.renderer.ShaderInstance;
+@ *
+~ \bCompiledShaderProgram\b
++ ShaderInstance
+@ GhostPipeline.java
+- import net.minecraft.client.renderer.ShaderProgram;
++ import java.util.function.Supplier;
+@ GhostPipeline.java
+~ \bShaderProgram program\b
++ Supplier<ShaderInstance> program
+@ GhostPipeline.java
+- return RenderSystem.setShader(program);
++ RenderSystem.setShader(program);
++         return program.get();
+@ DrawList.java
+- com.mojang.blaze3d.buffers.BufferUsage.STATIC_WRITE
++ VertexBuffer.Usage.STATIC
+
+# The matrix for drawing had to be applied after each change.
+@ GhostRenderer.java
+- import com.mojang.blaze3d.ProjectionType;
++ import com.mojang.blaze3d.vertex.VertexSorting;
+@ GhostRenderer.java
+- ProjectionType.PERSPECTIVE
++ VertexSorting.DISTANCE_TO_ORIGIN
+@ GhostRenderer.java
+- RenderSystem.getModelViewStack().pushMatrix().set(drawnModelView);
++ RenderSystem.getModelViewStack().pushMatrix().set(drawnModelView);
++         RenderSystem.applyModelViewMatrix();
+@ GhostRenderer.java
+- RenderSystem.getModelViewStack().popMatrix();
++ RenderSystem.getModelViewStack().popMatrix();
++             RenderSystem.applyModelViewMatrix();
+@ GameRendererMixin.java
+- Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;"
+-                     + "Lnet
++ Lnet
+
+# Pictures didn't turn on see-through drawing themselves.
+@ Blit.java
+~ graphics\.blit\(RenderType::guiTextured, picture, x0, y0, u0 \* SIZE, v0 \* SIZE, x1 - x0, y1 - y0,\n([^;]*;)
++ RenderSystem.enableBlend();
++         graphics.blit(picture, x0, y0, x1 - x0, y1 - y0, u0 * SIZE, v0 * SIZE,
++ $1
++         RenderSystem.disableBlend();
+@ Blit.java
+- import net.minecraft.client.renderer.RenderType;
++ import com.mojang.blaze3d.systems.RenderSystem;
+
+# Whether a block's side shows was asked of a world.
+@ *
+- Block.shouldRenderFace(wanted
++ Faces.shown(wanted
+@ GhostModels.java
+- Block.shouldRenderFace(
++ Faces.shown(
+
+# Names.
+@ *
+~ \.getMinY\(\)
++ .getMinBuildHeight()
+@ *
+~ (\w+)\.getMaxY\(\)
++ ($1.getMaxBuildHeight() - 1)
+@ *
+- parseForBlock(BuiltInRegistries.BLOCK,
++ parseForBlock(BuiltInRegistries.BLOCK.asLookup(),
+@ *
+~ inventory\.setSelectedHotbarSlot\(slot\);
++ inventory.selected = slot;
+
+# Sneaking was an action of its own, and turning didn't say whether the player touches a wall.
+@ EasyPlace.java
+- player.onGround(), player.horizontalCollision
++ player.onGround()
+@ EasyPlace.java
+~ import net\.minecraft\.world\.entity\.player\.Input;\n
++
+@ EasyPlace.java
+- import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
++ import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+@ EasyPlace.java
+~ Input keys = player\.input\.keyPresses;\n *
++
+@ EasyPlace.java
+~ new ServerboundPlayerInputPacket\(new Input\([^;]*;
++ new ServerboundPlayerCommandPacket(player, ServerboundPlayerCommandPacket.Action.PRESS_SHIFT_KEY));
++             player.input.shiftKeyDown = true;
+@ EasyPlace.java
+- new ServerboundPlayerInputPacket(keys));
++ new ServerboundPlayerCommandPacket(player, ServerboundPlayerCommandPacket.Action.RELEASE_SHIFT_KEY));
++                 player.input.shiftKeyDown = false;
+
+# The test's flat world.
+@ WorldBuilder.java
+- new GameRules(FeatureFlags.DEFAULT_FLAGS)
++ new GameRules()
+@ WorldBuilder.java
+- WorldPresets::createFlatWorldDimensions
++ registries -> registries.registryOrThrow(net.minecraft.core.registries.Registries.WORLD_PRESET)
++                             .getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions()

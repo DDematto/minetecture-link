@@ -1,0 +1,157 @@
+# A shader's data was set one value at a time, not in buffers.
+@ *
+~ \bGpuBuffer\.USAGE_VERTEX\b
++ com.mojang.blaze3d.buffers.BufferType.VERTICES, com.mojang.blaze3d.buffers.BufferUsage.STATIC_WRITE
+
+@ render/GhostShaders.java
+- import com.mojang.blaze3d.buffers.GpuBufferSlice;
++
+
+-                 .withUniform("Globals", UniformType.UNIFORM_BUFFER)
+-                 .withUniform("Projection", UniformType.UNIFORM_BUFFER)
+-                 .withUniform("Fog", UniformType.UNIFORM_BUFFER)
+-                 .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
++                 .withUniform("ModelViewMat", UniformType.MATRIX4X4)
++                 .withUniform("ProjMat", UniformType.MATRIX4X4)
++                 .withUniform("FogStart", UniformType.FLOAT)
++                 .withUniform("FogEnd", UniformType.FLOAT)
++                 .withUniform("FogColor", UniformType.VEC4)
++                 .withUniform("FogShape", UniformType.INT)
++                 .withUniform("GhostOffset", UniformType.VEC3)
++                 .withUniform("GhostData", UniformType.VEC4)
+
+-     static GpuBufferSlice transform(BlockPos origin, Vec3 camera, float alpha) {
+-         Vector3f offset = new Vector3f(
++     static Transform transform(BlockPos origin, Vec3 camera, float alpha) {
++         return new Transform(
+
+-                 (float) (origin.getZ() - camera.z));
+-         return RenderSystem.getDynamicUniforms().writeTransform(
+-                 new org.joml.Matrix4f(RenderSystem.getModelViewMatrix()), new Vector4f(1f, 1f, 1f, alpha), offset, NO_TEXTURE_CHANGE, 1f);
+-     }
++                 (float) (origin.getZ() - camera.z), alpha);
++     }
++
++     /** Where a mesh's corners are counted from, seen from the camera, and how solid it looks. */
++     record Transform(float x, float y, float z, float alpha) {
++     }
+
+~ \n    private static final Matrix4f NO_TEXTURE_CHANGE = .*
++
+
+@ render/GhostRenderer.java
+- import com.mojang.blaze3d.buffers.GpuBufferSlice;
++
+
+- private static GpuBufferSlice drawnProjection;
++ private static org.joml.Matrix4f drawnProjection;
+
+- RenderSystem.getProjectionMatrixBuffer();
++ new org.joml.Matrix4f(RenderSystem.getProjectionMatrix());
+
+~ \bGpuBufferSlice (\w*[tT]ransforms?)\b
++ GhostShaders.Transform $1
+
+- pass.setUniform("DynamicTransforms", 
++ pass.setTransform(
+
+- atlas.getTextureView()
++ atlas.getTexture()
+
+@ render/FarView.java
+- import com.mojang.blaze3d.buffers.GpuBufferSlice;
++
+
+~ \bGpuBufferSlice transforms\b
++ GhostShaders.Transform transforms
+
+- pass.setUniform("DynamicTransforms", 
++ pass.setTransform(
+
+# The shader, the way Minecraft 1.21.5 wrote them.
+@ shaders/core/ghost.vsh
+- #version 330
+- #extension GL_ARB_separate_shader_objects : require
++ #version 150
+
+~ layout\(location = \d\) 
++
+
+- #moj_import <minecraft:dynamictransforms.glsl>
+- #moj_import <minecraft:projection.glsl>
+- #moj_import <minecraft:fog.glsl>
++ uniform mat4 ModelViewMat;
++ uniform mat4 ProjMat;
++ uniform vec3 GhostOffset; // Not ModelOffset, which Minecraft clears before each draw.
+
+~ \bModelOffset\b(?!,)
++ GhostOffset
+
+- out float sphericalVertexDistance;
+- out float cylindricalVertexDistance;
++
+
+~ \n    (spherical|cylindrical)VertexDistance = .*
++
+
+@ shaders/core/ghost.fsh
+- #version 330
+- #extension GL_ARB_separate_shader_objects : require
++ #version 150
+
+~ layout\(location = \d\) 
++
+
+- #moj_import <minecraft:dynamictransforms.glsl>
+- #moj_import <minecraft:fog.glsl>
++ uniform vec4 GhostData; // How solid the ghost looks, and the render distance in blocks.
++ uniform float FogStart;
++ uniform float FogEnd;
++ uniform vec4 FogColor;
++ uniform int FogShape; // 0 is a ball, 1 a cylinder.
+
+- in float sphericalVertexDistance;
+- in float cylindricalVertexDistance;
++
+
+- color *= ColorModulator;
++ color.a *= GhostData.x;
+
+- ColorModulator.a
++ GhostData.x
+
+~ \n#ifdef FAR_VIEW\n    // The far view reaches[\s\S]*?#endif\n    if \(fogValue
++
++     float distance = FogShape == 0 ? length(cameraPos) : max(length(cameraPos.xz), abs(cameraPos.y));
++     float fogValue = smoothstep(FogStart, FogEnd, distance);
++ #ifdef FAR_VIEW
++     // The far view reaches past the render distance on purpose, so it skips that fog.
++     // It still takes short fog, such as underwater or blindness.
++     if (FogEnd > GhostData.y * 0.95) fogValue = 0.0;
++ #endif
++     if (fogValue
+
+# Pictures and tooltips in the menu.
+@ screen/Ui.java
+~ \bgraphics\.blit\(
++ Blit.blit(graphics, 
+
+@ screen/MinetectureScreen.java
+~ \bgraphics\.blit\(
++ Blit.blit(graphics, 
+
+- graphics.setTooltipForNextFrame(
++ graphics.renderTooltip(
+
+@ select/AreaCapture.java
+- .dataVersion().version()
++ .getDataVersion().getVersion()
+
+@ GameRendererMixin.java
+~ "Lnet/minecraft/client/DeltaTracker;ZLnet/minecraft/client/Camera;"\n.*\n?.*V"\)\)
++ "Lnet/minecraft/client/DeltaTracker;ZLnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;"
++                     + "Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;)V"))
+
+@ gametest/Gt.java
+- .dataVersion().version()
++ .getDataVersion().getVersion()

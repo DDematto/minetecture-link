@@ -1,0 +1,15 @@
+# Fabric has no game tests for this version, so src/gametest brings its own.
+@ *
+~ import net\.fabricmc\.fabric\.api\.client\.gametest\.v1\.(?:context\.)?(\w+);
++ import app.minetecture.link.test.game.$1;
+
+@ gametest/resources/fabric.mod.json
+- "fabric-client-gametest": ["app.minetecture.link.test.SmokeTest", "app.minetecture.link.gametest.MinetectureGameTest"]
++ "client": ["app.minetecture.link.test.game.GameRunner"]
+
+# Drawing the level also took the light texture.
+@ GameRendererMixin.java
+- Lnet/minecraft/client/renderer/GameRenderer;"
+-                     + "Lorg/joml
++ Lnet/minecraft/client/renderer/GameRenderer;"
++                     + "Lnet/minecraft/client/renderer/LightTexture;Lorg/joml

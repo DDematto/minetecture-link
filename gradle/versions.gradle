@@ -1,0 +1,117 @@
+/*
+ * One set of sources for every Minecraft version. src/ is written for the newest one. Each older
+ * version has a folder in versions/ that says what to change, starting from the version after it:
+ *
+ *   version.properties   which Minecraft, Fabric API and Java it needs, and the version it starts from
+ *   changes.txt          text to replace, as described in docs/VERSIONS.md
+ *   src/                 whole files that replace or join the ones in src/
+ *
+ * Build one with: gradlew build -Pmc=26.3
+ */
+ext.readVersion = { String name ->
+    def file = file("versions/$name/version.properties")
+    if (!file.exists()) throw new GradleException("No versions/$name. There is: " + (file('versions').list() as List).sort().join(', '))
+    def p = new Properties()
+    file.withInputStream { p.load(it) }
+    return p
+}
+
+/** The versions from the newest to {@code name}: each changes what the one before it left. */
+ext.versionSteps = { String name ->
+    def steps = []
+    for (def at = name; at != null; at = readVersion(at).getProperty('from')) steps.add(0, at)
+    return steps
+}
+
+/** Reads changes.txt: a list of [where, find (a Pattern), with, line]. */
+ext.readChanges = { File file ->
+    def changes = []
+    if (!file.exists()) return changes
+    def where = '', find = [], put = [], regex = false, startedAt = 0
+    def done = {
+        if (find) {
+            def pattern = regex ? java.util.regex.Pattern.compile(find.join('\n')) : java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(find.join('\n')))
+            def text = regex ? put.join('\n') : java.util.regex.Matcher.quoteReplacement(put.join('\n'))
+            changes << [where: where, find: pattern, put: text, line: startedAt]
+        }
+        find = []; put = []
+    }
+    file.readLines('UTF-8').eachWithIndex { line, i ->
+        if (line.startsWith('@ ')) { done(); where = line.substring(2).trim() }
+        else if (line.startsWith('- ') || line.startsWith('~ ')) {
+            if (put || (find && (line.startsWith('~ ') || regex))) done()
+            if (!find) startedAt = i + 1
+            regex = line.startsWith('~ ')
+            find << line.substring(2)
+        }
+        else if (line == '-') find << ''
+        else if (line.startsWith('+ ')) put << line.substring(2)
+        else if (line == '+') put << ''
+        else if (line.trim().isEmpty() || line.startsWith('#')) done()
+        else throw new GradleException("$file:${i + 1}: a line starts with '@ ', '- ', '~ ', '+ ' or '#'")
+    }
+    done()
+    return changes
+}
+
+def mc = project.findProperty('mc') ?: project.newest_version
+ext.mcVersion = readVersion(mc)
+ext.mcName = mc
+layout.buildDirectory = file("build/$mc")
+
+if (mc != project.newest_version) {
+    def steps = versionSteps(mc)
+    def out = layout.buildDirectory.dir('sources').get().asFile
+    def texts = ['.java', '.json', '.vsh', '.fsh', '.glsl', '.properties']
+    def makeSources = tasks.register('makeSources') {
+        description = "Writes the sources for Minecraft $mc from src/ and versions/."
+        inputs.dir('src')
+        inputs.dir('versions')
+        outputs.dir(out)
+        doLast {
+            Map<String, byte[]> files = new TreeMap<>()
+            def add = { File root ->
+                if (root.exists()) root.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+                    def path = root.toPath().relativize(f.toPath()).toString().replace('\\', '/')
+                    def text = texts.any { path.endsWith(it) }
+                    if (f.name.startsWith('DELETED-')) files.remove(path.replace('DELETED-', ''))
+                    else files[path] = text ? f.getText('UTF-8').replace('\r\n', '\n').getBytes('UTF-8') : f.bytes
+                }
+            }
+            add(file('src'))
+            steps.drop(1).each { step ->
+                add(file("versions/$step/src"))
+                readChanges(file("versions/$step/changes.txt")).each { change ->
+                    def used = false
+                    files.each { path, bytes ->
+                        if (!texts.any { path.endsWith(it) } || !(change.where == '*' && path.endsWith('.java') || path.endsWith(change.where))) return
+                        def before = new String(bytes, 'UTF-8')
+                        def after = change.find.matcher(before).replaceAll(change.put)
+                        if (after != before) {
+                            used = true
+                            files[path] = after.getBytes('UTF-8')
+                        }
+                    }
+                    if (!used) throw new GradleException("versions/$step/changes.txt:$change.line: found nothing to change in $change.where")
+                }
+            }
+            project.delete(out)
+            files.each { path, bytes ->
+                def f = new File(out, path)
+                f.parentFile.mkdirs()
+                f.bytes = bytes
+            }
+        }
+    }
+    ext.useVersionSources = {
+        sourceSets.each { set ->
+            set.java.srcDirs = [new File(out, "$set.name/java")]
+            set.resources.srcDirs = [new File(out, "$set.name/resources")]
+            tasks.named(set.compileJavaTaskName) { dependsOn makeSources }
+            tasks.named(set.processResourcesTaskName) { dependsOn makeSources }
+        }
+        tasks.matching { it.name.endsWith('ourcesJar') }.configureEach { dependsOn makeSources }
+    }
+} else {
+    ext.useVersionSources = {}
+}

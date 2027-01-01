@@ -1,0 +1,144 @@
+# Pipelines took their vertex layout and shape together, and named their data one by one.
+@ *
+~ com\.mojang\.blaze3d\.PrimitiveTopology
++ com.mojang.blaze3d.vertex.VertexFormat
+@ *
+~ \n +\.withPrimitiveTopology\(PrimitiveTopology\.QUADS\)
++
+@ *
+~ PrimitiveTopology\.QUADS
++ VertexFormat.Mode.QUADS
+@ *
+~ new ColorTargetState\(Optional\.empty\(\), com\.mojang\.blaze3d\.GpuFormat\.RGBA8_UNORM, 0\)
++ new ColorTargetState(Optional.empty(), 0)
+
+@ render/GhostShaders.java
+- import net.minecraft.client.renderer.BindGroupLayouts;
++ import com.mojang.blaze3d.shaders.UniformType;
++ import com.mojang.blaze3d.vertex.VertexFormat;
+
+-                 .withBindGroupLayout(BindGroupLayouts.GLOBALS)
+-                 .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+-                 .withBindGroupLayout(BindGroupLayouts.FOG)
+-                 .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
++                 .withUniform("Globals", UniformType.UNIFORM_BUFFER)
++                 .withUniform("Projection", UniformType.UNIFORM_BUFFER)
++                 .withUniform("Fog", UniformType.UNIFORM_BUFFER)
++                 .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
+
+- .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
++ .withSampler("Sampler0")
+
+~ \.withVertexBinding\(0, (DefaultVertexFormat\.\w+)\)
++ .withVertexFormat($1, VertexFormat.Mode.QUADS)
+
+# Nothing could be written to the graphics card while a render pass was open, so DrawList notes the
+# draws first. Drawing took a whole vertex buffer and a first vertex, not a slice.
+@ render/GhostShaders.java
+- import com.mojang.blaze3d.systems.RenderPass;
++
+
+-     static void bind(RenderPass pass) {
+-         RenderSystem.bindDefaultUniforms(pass);
+-         GpuBufferSlice fog = RenderSystem.getShaderFog();
+-         if (fog != null) pass.setUniform("Fog", fog);
+-     }
++     static void bind(DrawList pass) {
++         pass.bindDefaults();
++     }
+
+@ render/FarView.java
+- import com.mojang.blaze3d.systems.RenderPass;
++
+
+~ \bRenderPass pass\b
++ DrawList pass
+
+~ \n.*AutoStorageIndexBuffer quadIndices = .*
++
+
+~ pass\.setVertexBuffer\(0, vertices\.slice\(.*\)\);
++ pass.setVertexBuffer(0, vertices);
+
+~ \n.*// getBuffer\(\) first.*\n.*quadIndices\.getBuffer.*\n.*setIndexBuffer.*
++
+
+- pass.drawIndexed(indexCount, 1, 0, 0, 0);
++ pass.drawQuads(runStart, indexCount);
+
+~ .*pass\.(push|pop)DebugGroup\(.*\n
++
+
+@ render/GhostRenderer.java
+- import com.mojang.blaze3d.systems.RenderPass;
++
+
+-         try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+-                 () -> "Minetecture ghosts", target.getColorTextureView(), Optional.empty(),
+-                 target.getDepthTextureView(), OptionalDouble.empty())) {
+-             drawSelection(pass, camera);
+-             drawGhosts(pass, camera);
+-         } finally {
++         try {
++             DrawList draws = new DrawList();
++             drawSelection(draws, camera);
++             drawGhosts(draws, camera);
++             draws.drawTo(target);
++         } finally {
+
+- import java.util.OptionalDouble;
++
+
+~ \bRenderPass pass\b
++ DrawList pass
+
+~ \n.*AutoStorageIndexBuffer quadIndices = .*
++
+
+~ pass\.setVertexBuffer\(0, (\S+)\.slice\(\)\);
++ pass.setVertexBuffer(0, $1);
+
+~ \n.*// getBuffer\(\) first.*
++
+
+~ \n.*quadIndices\.getBuffer.*\n.*setIndexBuffer.*
++
+
+~ pass\.drawIndexed\(([^,]+), 1, 0, 0, 0\);
++ pass.drawQuads(0, $1);
+
+~ .*pass\.(push|pop)DebugGroup\(.*\n
++
+
+- Minecraft.getInstance().gameRenderer.mainRenderTarget()
++ Minecraft.getInstance().getMainRenderTarget()
+
+- import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
++
+
+- LevelExtractionEvents.END_EXTRACTION
++ LevelRenderEvents.END_EXTRACTION
+
+@ *
+~ RenderSystem\.getModelViewMatrixCopy\(\)
++ new org.joml.Matrix4f(RenderSystem.getModelViewMatrix())
+
+# The open screen belonged to Minecraft, not to its Gui.
+@ *
+~ \.gui\.screen\(\)
++ .screen
+@ *
+~ \.gui\.setScreen\(
++ .setScreen(
+
+@ GameRendererMixin.java
+-             target = "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom
++             target = "Lnet/minecraft/client/renderer/LevelRenderer;renderLevel(Lcom
+- Lorg/joml/Vector4f;Z)V"))
++ Lorg/joml/Vector4f;Z"
++                     + "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;)V"))
+
+# Depth ran the other way: nearer was smaller.
+@ render/GhostRenderer.java
+- DEPTH_BIAS = 1f; // Reversed depth: positive pulls the ghost toward the camera.
++ DEPTH_BIAS = -1f; // Negative pulls the ghost toward the camera.
