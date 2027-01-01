@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,7 +18,7 @@ class LitematicaWriterTest {
     @Test
     void writesWhatTheReaderReadsBack() throws IOException {
         // 17 entries need 5 bits, so some blocks spill across two longs.
-        List<String> palette = new java.util.ArrayList<>(List.of("minecraft:air", "minecraft:oak_log[axis=x]"));
+        List<String> palette = new ArrayList<>(List.of("minecraft:air", "minecraft:oak_log[axis=x]"));
         for (int i = 0; i < 15; i++) palette.add("minecraft:stone_slab[type=top,waterlogged=" + (i % 2 == 0) + "]");
         int sx = 5, sy = 4, sz = 3;
         int[] blocks = new int[sx * sy * sz];

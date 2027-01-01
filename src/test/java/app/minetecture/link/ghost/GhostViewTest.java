@@ -22,10 +22,10 @@ class GhostViewTest {
     }
 
     @Test
-    void pageUpFromAllShowsTheLayerYouStandOnThenMoves() {
+    void pageUpLeavesAllAloneThenMovesAChosenLayer() {
         GhostView.moveLayer(1, 64);
-        assertTrue(GhostView.showsLayer(0, 64, 0));
-        assertFalse(GhostView.showsLayer(0, 65, 0));
+        assertEquals("All layers", GhostView.describe());
+        GhostView.setLayer(64);
         GhostView.moveLayer(1, 64);
         assertTrue(GhostView.showsLayer(0, 65, 0));
         assertFalse(GhostView.showsLayer(0, 64, 0));

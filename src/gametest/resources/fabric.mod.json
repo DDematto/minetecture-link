@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "minetecture-link-test",
+  "version": "1.0.0",
+  "name": "Minetecture Link tests",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-client-gametest": ["app.minetecture.link.test.SmokeTest", "app.minetecture.link.gametest.MinetectureGameTest"]
+  }
+}
