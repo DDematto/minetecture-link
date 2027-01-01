@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Minecraft 26.4" src="https://img.shields.io/badge/Minecraft-26.4-3c8527">
+  <img alt="Minecraft 1.21 to 26.4" src="https://img.shields.io/badge/Minecraft-1.21_to_26.4-3c8527">
   <img alt="Fabric" src="https://img.shields.io/badge/loader-Fabric-dbb69b">
   <img alt="Client side" src="https://img.shields.io/badge/side-client-4c8eda">
   <a href="LICENSE.txt"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-lightgrey"></a>
@@ -51,11 +51,32 @@ You can also move and rotate a build before you start, or paste the whole thing 
 
 ## Install
 
-1. Install [Fabric](https://fabricmc.net/use/installer/) for Minecraft 26.4 or 26.4.1.
-2. Put [Fabric API](https://modrinth.com/mod/fabric-api) and the jar from [Releases](https://github.com/DDematto/minetecture-link/releases) in your `mods` folder.
+1. Install [Fabric](https://fabricmc.net/use/installer/) for your Minecraft version. It works with every release from 1.21 to 26.4.1.
+2. Download the jar for your version from [Releases](https://github.com/DDematto/minetecture-link/releases), and [Fabric API](https://modrinth.com/mod/fabric-api) for the same version. Put both in your `mods` folder.
 3. Start the game, join a world, and press **K**.
 
-Servers don't need the mod. Versions for older Minecraft releases, back to 1.21, come next.
+<details>
+<summary><b>Which file is for which Minecraft version</b></summary>
+
+| File ends with | Minecraft | Java |
+| --- | --- | --- |
+| `mc26.4` | 26.4, 26.4.1 | 25 |
+| `mc26.3` | 26.3 | 25 |
+| `mc26.2` | 26.2 | 25 |
+| `mc26.1` | 26.1, 26.1.1, 26.1.2 | 25 |
+| `mc1.21.11` | 1.21.11 | 21 |
+| `mc1.21.10` | 1.21.9, 1.21.10 | 21 |
+| `mc1.21.8` | 1.21.6, 1.21.7, 1.21.8 | 21 |
+| `mc1.21.5` | 1.21.5 | 21 |
+| `mc1.21.4` | 1.21.4 | 21 |
+| `mc1.21.3` | 1.21.2, 1.21.3 | 21 |
+| `mc1.21.1` | 1.21, 1.21.1 | 21 |
+
+The Minecraft Launcher brings the right Java by itself.
+
+</details>
+
+Servers don't need the mod.
 
 ## Ghost colors
 

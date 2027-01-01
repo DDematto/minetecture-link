@@ -2,6 +2,8 @@
 
 ## 1.0.0
 
+The first public version, for every Minecraft release from 1.21 to 26.4.1.
+
 - Place your Minetecture builds or local `.litematic` files as ghost blocks, with real textures.
 - Marks on blocks that are wrong: purple when another block goes there, orange when it's turned or set the wrong way, red when nothing goes there. Look at one to read what should be there.
 - Changes an agent makes on the website appear in your world as it works.
