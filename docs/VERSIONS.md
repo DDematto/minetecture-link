@@ -74,4 +74,4 @@ website on this computer and in a game folder of its own. Fabric's game tests st
 
 It builds and tests every Minecraft version, then makes the GitHub release with all the files. A version that's already released is left alone. `releases` in each `version.properties` lists the Minecraft versions its file is for.
 
-It also uploads the files to CurseForge and Modrinth once the repository has their settings (**Settings**, **Secrets and variables**, **Actions**): the variables `CURSEFORGE_PROJECT_ID` and `MODRINTH_PROJECT_ID`, and the secrets `CURSEFORGE_TOKEN` and `MODRINTH_TOKEN`.
+It also uploads the files to CurseForge and Modrinth once the repository has the secrets `CURSEFORGE_TOKEN` and `MODRINTH_TOKEN` (**Settings**, **Secrets and variables**, **Actions**). Without a token, that store is skipped.

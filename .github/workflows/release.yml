@@ -63,7 +63,6 @@ jobs:
 
   stores:
     needs: [check, build, github]
-    if: ${{ vars.CURSEFORGE_PROJECT_ID != '' || vars.MODRINTH_PROJECT_ID != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -74,7 +73,7 @@ jobs:
       - run: python3 .github/publish-stores.py "$VERSION" jars
         env:
           VERSION: ${{ needs.check.outputs.version }}
-          CURSEFORGE_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          CURSEFORGE_PROJECT_ID: "1927779"
           CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
-          MODRINTH_PROJECT_ID: ${{ vars.MODRINTH_PROJECT_ID }}
+          MODRINTH_PROJECT_ID: 8y8tDHRm
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}

@@ -1,4 +1,4 @@
-"""Uploads the built files to CurseForge and Modrinth. Each one is skipped until its project id is set.
+"""Uploads the built files to CurseForge and Modrinth. Each one is skipped until its token is set.
 
 Use: python3 .github/publish-stores.py <version> <folder with the jars>
 """
